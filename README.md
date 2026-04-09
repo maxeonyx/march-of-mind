@@ -78,25 +78,35 @@ gh run watch <run-id>
 
 ```
 .
-├── .github/workflows/   # GitHub Actions workflows
-├── src/                 # Source code
-│   ├── assets/          # Game assets (logo, images, etc.)
-│   ├── components/      # Reusable Vue components
-│   ├── phases/          # Game phase components
-│   ├── stores/          # Pinia stores for game state
-│   ├── types/           # TypeScript type definitions
-│   ├── App.vue          # Main game component and UI
-│   └── main.ts          # Application entry point
-├── tests/               # End-to-end tests
-│   └── app.spec.ts      # Game functionality tests
-├── public/              # Static assets
-├── PLAN.md              # Detailed game development plan
-├── CLAUDE.md            # Project documentation and version history
-├── index.html           # HTML entry point
-├── vite.config.ts       # Vite configuration with base path
-├── tsconfig.json        # TypeScript configuration
-├── eslint.config.js     # ESLint configuration
-└── playwright.config.ts # Testing configuration
+├── .github/workflows/    # GitHub Actions workflows
+├── public/               # Static assets
+├── scripts/              # Build-time helper scripts
+│   └── generate-version-json.js
+├── src/                  # Application source
+│   ├── assets/           # Game assets
+│   ├── components/       # Reusable UI components
+│   │   └── panels/       # Resource and management panels
+│   ├── phases/           # Game phase views
+│   │   ├── LabPhase.vue
+│   │   └── ResearchPhase.vue
+│   ├── store/            # Pinia store modules and state
+│   ├── types/            # TypeScript type definitions
+│   ├── App.vue           # Root game component
+│   └── main.ts           # Application entry point
+├── tests/                # End-to-end tests
+│   └── app.spec.ts
+├── CLAUDE.md             # Project guidelines and version history
+├── PLAN.md               # Detailed game development plan
+├── env.d.ts              # Vite environment typings
+├── eslint.config.js      # ESLint configuration
+├── index.html            # HTML entry point
+├── package.json          # Dependencies and scripts
+├── playwright.config.ts  # Playwright configuration
+├── tsconfig.app.json     # App TypeScript configuration
+├── tsconfig.json         # Base TypeScript configuration
+├── tsconfig.node.json    # Node TypeScript configuration
+├── tsconfig.tests.json   # Test TypeScript configuration
+└── vite.config.ts        # Vite configuration with GitHub Pages base path
 ```
 
 ## Best Practices
@@ -114,7 +124,7 @@ The project follows these development best practices:
 
 ## Current Version
 
-**0.7.1** - Major architecture refactoring with modular Pinia stores and improved type safety.
+**0.9.0** - Implemented the first two educational phases: Research Phase with the first discovery modal, plus Lab Phase with researcher management and hardware upgrades.
 
 ## License
 
