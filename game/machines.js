@@ -39,13 +39,13 @@ export function newNet(rand) {
   }
   return {
     out,
-    // One look at every dot, then one step (Adam) down the slope of the squared error. Gives back how far out it was.
+    // One look at every dot (some may matter less, by their share), then one step (Adam) down the slope of the squared error. Gives back how far out it was.
     learn(dots, rate) {
       g.fill(0);
       let error = 0;
-      for (const { at, wants } of dots) {
-        const o = out(at), miss = o - 0.9 * wants, back = miss * (1 - o * o);
-        error += miss * miss;
+      for (const { at, wants, share = 1 } of dots) {
+        const o = out(at), miss = o - 0.9 * wants, back = share * miss * (1 - o * o);
+        error += share * miss * miss;
         da.fill(0);
         for (let j = 0; j < H; j++) {
           g[C + j] += back * b[j];
@@ -66,4 +66,4 @@ export function newNet(rand) {
     },
   };
 }
-export const settled = (machine, dots) => dots.every(({ at, wants }) => machine.out(at) * wants > 0);
+export const settled = (machine, dots, by = 0) => dots.every(({ at, wants }) => machine.out(at) * wants > by);

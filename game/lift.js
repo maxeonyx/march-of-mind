@@ -1,11 +1,20 @@
-// The lift: up, right to the glass, over to show its palm, and open. Every hand makes the same move, whatever is in it.
+// How a hand moves: reaching for the ball, lifting it on its own, and lifting it in a crowd. Every hand makes the same move, whatever is in it.
 import { handParts, lerp } from "./hand.js";
-import { advance, newBall } from "./ball.js";
+import { advance, isHome, newBall } from "./ball.js";
 
 export const ease = (t) => t * t * (3 - 2 * t);
-const GLASS = [0, 5.1, 8.2], OVER = 106 * Math.PI / 180;
-export const LIFT = { rise: 0.6, bring: 1.15, show: 0.35, open: 0.4, wait: 0.9 };
-const [UP, THERE, SHOWN, OPENED] = [LIFT.rise, LIFT.bring, LIFT.show, LIFT.open].map((sum => (v) => (sum += v))(0));
+
+// From above the ball (0) to arrived and open (1) to closed (2), only ever along the way it was tried.
+export function along({ from, open, hand }, s) {
+  const reach = Math.min(1, s), shut = Math.max(0, s - 1);
+  return { ...open, at: from.at.map((v, i) => lerp(v, open.at[i], reach)), curls: open.curls.map((c, d) => c.map((v, j) => lerp(v, hand.curls[d][j], shut))) };
+}
+
+// ---- Alone: up, right to the glass, over to show its palm, and open.
+
+const GLASS = [0, 5.1, 7.2], OVER = 106 * Math.PI / 180;
+const LIFT = { rise: 0.6, bring: 1.15, show: 0.35, open: 0.4, wait: 0.9 };
+export const [UP, THERE, SHOWN, OPENED] = [LIFT.rise, LIFT.bring, LIFT.show, LIFT.open].map((sum => (v) => (sum += v))(0));
 export const LIFT_LONG = OPENED + LIFT.wait;
 
 // Told to close further than it could, a digit leans on what stopped it.
@@ -30,18 +39,34 @@ export function leaving(move, t) {
 }
 
 export const BEAT = 0.004;
-const solid = (hand) => { const { digits, palm, arm } = handParts(hand); return [...digits.flat(), ...palm, ...arm]; };
+export const solid = (hand) => { const { digits, palm, arm } = handParts(hand); return [...digits.flat(), ...palm, ...arm]; };
 // Moves the ball along with a hand from pose(t), for so many beats, and says how hard the table was hit.
-export function carry(ball, pose, t, beats) {
-  let before = solid(pose(t)), hard = 0;
-  for (let i = 1; i <= beats; i++) { const after = solid(pose(t + i * BEAT)); hard = Math.max(hard, advance(ball, before, after, BEAT)); before = after; }
+export function carry(ball, partsAt, t, beats) {
+  let before = partsAt(t), hard = 0;
+  for (let i = 1; i <= beats; i++) { const after = partsAt(t + i * BEAT); hard = Math.max(hard, advance(ball, before, after, BEAT)); before = after; }
   return hard;
 }
 
-// Whether the ball comes up, found by trying it.
-export function liftsBall(move) {
-  const ball = newBall(), held = squeeze(move), closing = (t) => ({ ...held, curls: held.curls.map((d, i) => d.map((c, j) => lerp(move.hand.curls[i][j], c, Math.min(1, t * 10)))) });
-  carry(ball, closing, 0, 0.16 / BEAT);
-  carry(ball, (t) => lifting(move, t), 0, Math.round(SHOWN / BEAT));
-  return ball.at[1] > 3;
+// ---- In a crowd a hand only squeezes and goes straight up.
+export const SQUEEZE = 0.16, RAISE_LONG = SQUEEZE + 1.3;
+export function raising(move, t) {
+  const held = squeeze(move), tight = Math.min(1, t / 0.1);
+  return { ...held, at: [held.at[0], held.at[1] + 5 * ease(Math.min(1, Math.max(0, (t - SQUEEZE) / (RAISE_LONG - SQUEEZE)))), held.at[2]], curls: held.curls.map((d, i) => d.map((c, j) => lerp(move.hand.curls[i][j], c, tight))) };
 }
+// What will happen to its ball, found by trying it: { long, up, leaves, at(t) }. Yields often, so a page can draw in between.
+export function* rehearse(move) {
+  const EVERY = 4, raised = ([x, y, z], by) => [x, y + by, z], shut = raising(move, SQUEEZE), parts = solid(shut);
+  // Once it has squeezed, it only goes up, all in one piece.
+  const partsAt = (t) => { const pose = raising(move, t), by = pose.at[1] - shut.at[1]; return t < SQUEEZE ? solid(pose) : parts.map(({ a, b, ra, rb }) => ({ a: raised(a, by), b: raised(b, by), ra, rb })); };
+  const ball = newBall(), path = [...ball.at], up = () => ball.at[1] > 3;
+  let t = 0, leaves = Infinity;
+  for (; t < RAISE_LONG || (!up() && !isHome(ball) && t < 5); t += EVERY * BEAT) {
+    carry(ball, partsAt, t, EVERY);
+    path.push(...ball.at);
+    if (leaves === Infinity && ball.at[1] > 1.6) leaves = t;
+    yield;
+  }
+  const last = path.length / 3 - 1;
+  return { long: t, up: up(), leaves, at(when) { const k = 3 * Math.min(last, Math.floor(when / (EVERY * BEAT))); return [path[k], path[k + 1], path[k + 2]]; } };
+}
+export function liftsBall(move) { const work = rehearse(move); for (;;) { const { done, value } = work.next(); if (done) return value.up; } }

@@ -1,5 +1,5 @@
 // The two big keys, the finger on them, and the view that finger turns. What the keys show and do is up to whoever has the stage.
-import View from "./view.js";
+import { newView } from "./view.js";
 import { play, wakeSound } from "./sound.js";
 
 export const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -13,13 +13,15 @@ export function spring(s, rest, stiff, damp, dt) {
   if (Math.abs(s.x - rest) < 1e-3 && Math.abs(s.speed) < 1e-2) { s.x = rest; s.speed = 0; return false; }
   return true;
 }
+// None, if the browser has no WebGL 2.
+export const view = newView(wake);
 const sprung = (x) => ({ x, speed: 0 });
 
 export const keys = [...document.querySelectorAll(".key")].map((button, i) => ({
-  button, cap: button.querySelector(".cap"), canvas: button.querySelector("canvas"), draw: View(button.querySelector("canvas")),
-  press: sprung(0), room: sprung(1 - i), wants: 1 - i, lean: [0, 0], held: false, gone: false,
+  button, cap: button.querySelector(".cap"), canvas: button.querySelector("canvas"), press: sprung(0), asks: 0, room: sprung(1 - i), wants: 1 - i, lean: [0, 0], held: false, gone: false,
 }));
 export const turn = { x: 0, speed: 0 }, tip = { x: 0, speed: 0 };
+export const draw = (key, scene) => view.draw(key.canvas, scene, turn.x, tip.x);
 
 // Who has the stage: { down(key, lean), up(key), slip(key), frame(dt), and perhaps arrow([x, y]) }, where frame says whether anything still moves.
 let act;
@@ -43,7 +45,8 @@ function release(key) {
 function slip(key) { key.held = false; act.slip(key); }
 // A press that nobody makes: the key goes down on its own, and comes up so many seconds later.
 export function tap(key, long) { press(key, [0, 0]); key.left = long; }
-export function nudge(key) { key.press.speed = 11; key.lean = [0, 0]; }
+// Asks for your thumb: the key goes half way down by itself, slowly, and comes back.
+export function nudge(key) { key.asks = 0.5; key.lean = [0, 0]; }
 
 addEventListener("pointerdown", (e) => {
   if (finger !== undefined || e.button !== 0) return;
@@ -103,7 +106,8 @@ export function swing(to) { if (!still.matches) { swung = { to, left: 2.6 }; wak
 export const settle = () => { seen = 0; };
 export const looking = () => finger !== undefined || arrows.size > 0 || seen > 0 || swung !== undefined;
 function look(dt) {
-  if (finger !== undefined || arrows.size > 0) {
+  if (finger !== undefined && finger.far < SLIP / 2 && swung !== undefined) { finger.turn = turn.x; finger.tip = tip.x; } // Only pressing.
+  else if (finger !== undefined || arrows.size > 0) {
     swung = undefined;
     let to = [turn.x, tip.x], follow = 1 - Math.exp(-dt * 28);
     if (finger !== undefined) to = [finger.turn, finger.tip];
@@ -125,18 +129,21 @@ function look(dt) {
 
 let running = false, before = 0;
 export function wake() {
-  if (running) return;
+  if (running || act === undefined) return;
   running = true; before = performance.now();
   requestAnimationFrame(frame);
 }
 function frame(now) {
+  document.body.classList.toggle("lost", view.lost);
+  if (view.lost) { running = false; return; }
   const dt = Math.min(0.05, Math.max(0, (now - before) / 1000));
   before = now;
   let moving = look(dt);
   for (const key of keys) {
     if (key.left > 0 && (key.left -= dt) <= 0 && key.held && finger?.key !== key) release(key);
     const { press, room, cap, canvas, button, lean: [lx, ly] } = key;
-    moving = spring(press, key.held ? 0.85 : 0, key.held ? 1500 : 520, key.held ? 60 : still.matches ? 46 : 13, dt) || moving;
+    const asks = !key.held && key.asks > 0 && (key.asks -= dt) > 0;
+    moving = spring(press, key.held ? 0.85 : asks ? 0.42 : 0, key.held ? 1500 : asks ? 160 : 520, key.held ? 60 : asks ? 25 : still.matches ? 46 : 13, dt) || asks || moving;
     moving = spring(room, key.wants, 90, 19, dt) || moving;
     const { x } = press;
     button.style.flexGrow = Math.max(0, room.x).toFixed(4);

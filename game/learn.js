@@ -19,6 +19,7 @@ function attempt(numbers) {
 // The reward model is a jury. Each juror holds twelve numbers: where it thinks you want those tips, and how much it thinks you care about each direction.
 // Nobody tells a juror anything but your choices. Each starts from its own guess, and gives your taps its own weights, so where you haven't said, they disagree. Your taste may change, so older taps count for less.
 const JURY = 40, SEEN = 6, CARE = 8, SLIP = 0.1, HOLD_ON = 0.1, FIT_STEPS = 80, RATE = 0.03, FADE = 0.85;
+const copy = (list) => Array.from(list, (v) => +v.toPrecision(6));
 function newJuror(want, rand) {
   const first = Float64Array.from([...want, ...want.map(() => CARE * (1 + 0.5 * normal(rand)))]);
   return { now: first.slice(), first, m: new Float64Array(2 * SEEN), v: new Float64Array(2 * SEEN), steps: 0, weights: [] };
@@ -52,12 +53,12 @@ function fit(juror, choices) {
 
 // The hand's skill is a crowd of ways to reach. Practice: try them and some new ones, keep each as often as the jury likes it, change them a little, again.
 const CROWD = 80, ROUNDS = 5, ASK = 800;
-export function newLearner(rand) {
+export function newLearner(rand, saved) {
   const anything = () => attempt(KEYS.map(() => 2 * rand() - 1));
   const guess = anything().numbers;
-  const jury = Array.from({ length: JURY }, () => newJuror(attempt(guess.map((v) => v + 0.5 * normal(rand))).seen, rand));
-  const choices = [];
-  let crowd = Array.from({ length: CROWD }, anything), tried = crowd, pair = [pick(crowd, rand), pick(crowd, rand)];
+  const jury = saved?.jury.map(({ steps, weights, ...lists }) => ({ steps, weights, ...Object.fromEntries(Object.entries(lists).map(([k, list]) => [k, Float64Array.from(list)])) })) ?? Array.from({ length: JURY }, () => newJuror(attempt(guess.map((v) => v + 0.5 * normal(rand))).seen, rand));
+  const choices = saved?.choices ?? [];
+  let crowd = saved?.crowd.map(attempt) ?? Array.from({ length: CROWD }, anything), tried = crowd, doubt = 1, pair = [pick(crowd, rand), pick(crowd, rand)];
 
   const reward = ({ seen }) => jury.reduce((sum, juror) => sum + likes(juror, seen), 0) / JURY;
   function keep(tries) {
@@ -76,11 +77,20 @@ export function newLearner(rand) {
       const split = unsure(says.reduce((x, y) => x + y) / JURY) - says.reduce((sum, p) => sum + unsure(p), 0) / JURY;
       if (split > most) { most = split; chosen = [a, b]; }
     }
+    doubt = most;
     return chosen;
   }
 
+  if (saved !== undefined) pair = ask(favourites());
+
   return {
+    save: () => ({
+      jury: jury.map(({ now, first, m, v, steps, weights }) => ({ now: copy(now), first: copy(first), m: copy(m), v: copy(v), steps, weights: copy(weights) })),
+      choices, crowd: crowd.map(({ numbers }) => copy(numbers)),
+    }),
     pair: () => pair,
+    // How much the jury is split over the most telling question it could think of.
+    doubt: () => doubt,
     favourite: () => favourites()[0],
     // Its best, to come alone on that side, with another behind it in case you want a choice.
     alone(side) { pair = ask(favourites().slice(0, 1)); if (side === 1) pair.reverse(); },
