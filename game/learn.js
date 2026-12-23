@@ -17,8 +17,8 @@ function attempt(numbers) {
 }
 
 // The reward model is a jury. Each juror holds twelve numbers: where it thinks you want those tips, and how much it thinks you care about each direction.
-// Nobody tells a juror anything but your choices. Each starts from its own guess, and gives your taps its own weights, so where you haven't said, they disagree.
-const JURY = 40, SEEN = 6, CARE = 8, SLIP = 0.1, HOLD_ON = 0.1, FIT_STEPS = 80, RATE = 0.03;
+// Nobody tells a juror anything but your choices. Each starts from its own guess, and gives your taps its own weights, so where you haven't said, they disagree. Your taste may change, so older taps count for less.
+const JURY = 40, SEEN = 6, CARE = 8, SLIP = 0.1, HOLD_ON = 0.1, FIT_STEPS = 80, RATE = 0.03, FADE = 0.85;
 function newJuror(want, rand) {
   const first = Float64Array.from([...want, ...want.map(() => CARE * (1 + 0.5 * normal(rand)))]);
   return { now: first.slice(), first, m: new Float64Array(2 * SEEN), v: new Float64Array(2 * SEEN), steps: 0, weights: [] };
@@ -36,7 +36,7 @@ function fit(juror, choices) {
   for (let step = 0; step < FIT_STEPS; step++) {
     for (let i = 0; i < 2 * SEEN; i++) slope[i] = HOLD_ON * (now[i] - first[i]);
     choices.forEach(({ won, lost }, c) => {
-      const said = prefers(juror, won, lost), p = (said - SLIP / 2) / (1 - SLIP), push = weights[c] * (1 - SLIP) * p * (1 - p) / said;
+      const said = prefers(juror, won, lost), p = (said - SLIP / 2) / (1 - SLIP), push = weights[c] * FADE ** (choices.length - 1 - c) * (1 - SLIP) * p * (1 - p) / said;
       for (const [seen, sign] of [[won, push], [lost, -push]]) for (let i = 0; i < SEEN; i++) {
         const off = seen[i] - now[i], care = now[SEEN + i], back = sign * care * off / Math.sqrt(1 + (care * off) ** 2);
         slope[i] -= back * care; slope[SEEN + i] += back * off;
@@ -66,7 +66,7 @@ export function newLearner(rand) {
     const upTo = rewards.map((r) => (total += Math.exp(r - best)));
     return Array.from({ length: CROWD }, () => { const at = rand() * total; return tries[upTo.findIndex((t) => t > at)]; });
   }
-  // What to show you: one of the hands it thinks you'd like best, beside the one the jurors are most split over.
+  // What to show you: one of the hands it thinks you'd like best, beside one from early in its practice, whichever two the jurors are most split over.
   const favourites = () => [...crowd].sort((a, b) => reward(b) - reward(a)).slice(0, CROWD / 4);
   const unsure = (p) => -p * Math.log(p) - (1 - p) * Math.log(1 - p);
   function ask(liked) {
@@ -96,7 +96,7 @@ export function newLearner(rand) {
       }
       let tries = [...crowd, ...Array.from({ length: CROWD }, anything)];
       for (let round = 0; round < ROUNDS; round++) {
-        tried = tries;
+        if (round < 2) tried = tries;
         crowd = keep(tries);
         yield tries;
         const change = 0.18 * 0.6 ** round;
