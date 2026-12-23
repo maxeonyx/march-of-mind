@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>March of Mind</title>
+<script id="core">
+// The hand, the ball and the learner. No page in here: the judges run this same text.
+// x is right, y is up, z is towards your seat. The ball has radius 1 and rests on the table, y = 0.
+const Core = (() => {
+  const BALL = [0, 1, 0];
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // ---- The hand. Every part is a round-ended cone, and what is drawn is what collides.
+
+  const D = Math.PI / 180;
+  // Each digit: where it leaves the palm, its bones, and its joints' angles open and shut.
+  // across = towards the fingers from the thumb, out = from the ball to the palm, along = towards your seat.
+  const finger = (along, size) => ({
+    root: [0.95, 1.4, along], side: 1, splay: along * 0.1,
+    bones: [0.95 * size, 0.7 * size, 0.55 * size], radii: [0.25, 0.23, 0.2, 0.17],
+    open: [10 * D, 10 * D, 8 * D], shut: [110 * D, 55 * D, 50 * D],
+  });
+  const DIGITS = [
+    { root: [-0.6, 1.62, 0.38], side: -1, splay: -0.12,
+      bones: [1.1, 0.75, 0.55], radii: [0.34, 0.28, 0.25, 0.21],
+      open: [10 * D, 12 * D, 8 * D], shut: [85 * D, 60 * D, 44 * D] },
+    finger(0.69, 0.97), finger(0.23, 1.06), finger(-0.23, 1), finger(-0.69, 0.82),
+  ];
+  const PALM = [0.69, 0.23, -0.23, -0.69].map((along) => ({ a: [-0.5, 2.12, along * 0.72], b: [0.95, 1.4, along], ra: 0.34, rb: 0.27 }));
+  const ARM = [
+    { a: [-0.5, 2.15, 0], b: [-0.62, 3.1, 0], ra: 0.5, rb: 0.46 },
+    { a: [-0.62, 3.1, 0], b: [-1.1, 9, 0], ra: 0.62, rb: 0.7 },
+  ];
+  const FIRST_CURL = 0.2;
+
+  // Goes along a digit from the palm, a bone at a time. The two ends it hands over are its own, and change.
+  const A = [0, 0, 0], B = [0, 0, 0];
+  function walk({ root, bones, radii, open, shut, side, splay }, curls, visit) {
+    B[0] = root[0]; B[1] = root[1]; B[2] = root[2];
+    for (let i = 0, angle = 0; i < 3; i++) {
+      angle += lerp(open[i], shut[i], curls[i]);
+      A[0] = B[0]; A[1] = B[1]; A[2] = B[2];
+      B[0] += side * Math.cos(angle) * bones[i]; B[1] -= Math.sin(angle) * bones[i]; B[2] += splay * bones[i];
+      visit(i, A, B, radii[i], radii[i + 1]);
+    }
+  }
+  function digitParts(digit, curls) {
+    const parts = [];
+    walk(digit, curls, (_, a, b, ra, rb) => parts.push({ a: [...a], b: [...b], ra, rb }));
+    return parts;
+  }
+
+  // A hand is where the middle of its grasp is, how far the wrist leans, and how far each joint has curled.
+  const place = ({ at, lean }, [across, out, along]) => {
+    const c = Math.cos(lean), s = Math.sin(lean);
+    return [at[0] + across * c + out * s, at[1] - across * s + out * c, at[2] + along];
+  };
+  const placePart = (hand, p) => ({ a: place(hand, p.a), b: place(hand, p.b), ra: p.ra, rb: p.rb });
+  const handParts = (hand) => ({
+    digits: DIGITS.map((d, i) => digitParts(d, hand.curls[i]).map((p) => placePart(hand, p))),
+    palm: PALM.map((p) => placePart(hand, p)), arm: ARM.map((p) => placePart(hand, p)),
+  });
+
+  // ---- Touching. Worked out from the hand's side, where the parts keep still and the ball and table move.
+
+  function nearest(p, a, b) {
+    const x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2];
+    const t = Math.min(1, Math.max(0, ((p[0] - a[0]) * x + (p[1] - a[1]) * y + (p[2] - a[2]) * z) / (x * x + y * y + z * z)));
+    return { t, q: [a[0] + x * t, a[1] + y * t, a[2] + z * t] };
+  }
+  function ballGap(ball, a, b, ra, rb) {
+    const x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2], p = ball[0] - a[0], q = ball[1] - a[1], r = ball[2] - a[2];
+    const t = Math.min(1, Math.max(0, (p * x + q * y + r * z) / (x * x + y * y + z * z)));
+    return Math.sqrt((p - x * t) ** 2 + (q - y * t) ** 2 + (r - z * t) ** 2) - ra - (rb - ra) * t - 1;
+  }
+  // What is round a hand: the gap from one part, or from a digit's bones past a joint, to the ball or the table.
+  function surroundings({ at, lean }) {
+    const c = Math.cos(lean), s = Math.sin(lean), x = BALL[0] - at[0], y = BALL[1] - at[1];
+    const ball = [x * c - y * s, x * s + y * c, BALL[2] - at[2]];
+    const height = (across, out) => at[1] - across * s + out * c;
+    const part = ({ a, b, ra, rb }) => Math.min(ballGap(ball, a, b, ra, rb), height(a[0], a[1]) - ra, height(b[0], b[1]) - rb);
+    let joint = 0, least = 0;
+    const nearer = (k, a, b, ra, rb) => { if (k >= joint) least = Math.min(least, ballGap(ball, a, b, ra, rb), height(b[0], b[1]) - rb); };
+    const bones = (digit, curls, from) => { joint = from; least = Infinity; walk(digit, curls, nearer); return least; };
+    return { part, bones };
+  }
+
+  // How far through a move something touches. Nothing moves faster than `speed`, so a step of gap / speed can't pass through anything, and the least step sinks in by a sixtieth of the ball at worst.
+  const TOUCH = 0.005;
+  function furthest(gapAt, speed) {
+    for (let t = 0; ;) {
+      const gap = gapAt(t);
+      if (gap < TOUCH || t === 1) return t;
+      t = Math.min(1, t + Math.max(gap, 0.02) / speed);
+    }
+  }
+  // Reach: come in along the palm's own direction with the hand open, stop if it bumps, then curl as far as asked. A bone that touches stays there, and the joints past it go on curling.
+  const APPROACH = 3.2, OPEN = DIGITS.map(() => [FIRST_CURL, FIRST_CURL, FIRST_CURL]);
+  const OPEN_PARTS = [...PALM, ...DIGITS.flatMap((d, i) => digitParts(d, OPEN[i]))];
+  function reach({ x, y, z, lean, curl }) {
+    const back = (t) => ({ at: [x + Math.sin(lean) * APPROACH * (1 - t), y + Math.cos(lean) * APPROACH * (1 - t), z], lean, curls: OPEN });
+    const open = back(furthest((t) => { const { part } = surroundings(back(t)); return OPEN_PARTS.reduce((g, p) => Math.min(g, part(p)), Infinity); }, APPROACH));
+    const { bones } = surroundings(open);
+    const curls = DIGITS.map((d, i) => {
+      const now = [...OPEN[i]], next = [0, 0, 0];
+      for (let joint = 0; joint < 3;) {
+        const swing = d.shut.reduce((sum, s, k) => sum + (s - d.open[k]) * (curl - now[k]), 0);
+        const t = furthest((t) => {
+          for (let k = 0; k < 3; k++) next[k] = k < joint ? now[k] : lerp(now[k], curl, t);
+          return bones(d, next, joint);
+        }, Math.abs(swing) * 2.3);
+        for (let k = 0; k < 3; k++) now[k] = next[k];
+        if (t === 1) break;
+        while (joint < 3 && bones(d, now, joint) < TOUCH) joint++;
+      }
+      return now;
+    });
+    return { from: back(0), open, hand: { ...open, curls } };
+  }
+
+  // Held: the touches, with a little friction, can squeeze the ball from sides that cancel out.
+  const FRICTION = 0.6;
+  function holds(hand) {
+    const { digits, palm } = handParts(hand);
+    const pushes = [...digits.flat(), ...palm].filter((p) => ballGap(BALL, p.a, p.b, p.ra, p.rb) < 0.02).map((p) => {
+      const { q } = nearest(BALL, p.a, p.b), d = [0, 1, 2].map((i) => BALL[i] - q[i]), n = Math.hypot(...d);
+      return d.map((v) => v / n);
+    });
+    if (pushes.length < 2) return false;
+    let sum = pushes[0];
+    for (let i = 1; i < 200; i++) {
+      const dot = (p) => p[0] * sum[0] + p[1] * sum[1] + p[2] * sum[2];
+      const best = pushes.reduce((m, p) => (dot(p) < dot(m) ? p : m));
+      sum = sum.map((v, k) => v + (best[k] - v) / (i + 1));
+    }
+    return Math.hypot(...sum) < Math.sin(Math.atan(FRICTION));
+  }
+
+  // ---- Learning.
+
+  // Where the arm can put the hand: it stands on your side of the table, so it reaches short of the ball further than past it.
+  const RANGE = { x: [-1.4, 1.4], y: [0.9, 2.7], z: [-1.2, 4], lean: [-0.35, 0.35], curl: [0.3, 0.9] };
+  const KEYS = Object.keys(RANGE);
+  const normal = (rand) => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+  const pick = (list, rand) => list[Math.floor(rand() * list.length)];
+
+  // One go at the ball: five numbers in, each from -1 to 1 across its range, and what the reward model sees out: where the thumb's tip and the fingertips came to rest.
+  function attempt(numbers) {
+    const clipped = numbers.map((v) => Math.max(-1, Math.min(1, v)));
+    const move = reach(Object.fromEntries(KEYS.map((k, i) => [k, lerp(...RANGE[k], (clipped[i] + 1) / 2)])));
+    const [thumb, ...fingers] = handParts(move.hand).digits.map((parts) => parts[2].b);
+    const middle = [0, 1, 2].map((i) => fingers.reduce((sum, tip) => sum + tip[i], 0) / fingers.length);
+    return { numbers: clipped, move, seen: [...thumb, ...middle].map((v, i) => (v - BALL[i % 3]) / 3) };
+  }
+
+  // The reward model is a jury. Each juror holds twelve numbers: where it thinks you want those tips, and how much it thinks you care about each direction.
+  // Nobody tells a juror anything but your choices. Each starts from its own guess, and gives your taps its own weights, so where you haven't said, they disagree.
+  const JURY = 40, SEEN = 6, CARE = 8, SLIP = 0.1, HOLD_ON = 0.1, FIT_STEPS = 80, RATE = 0.03;
+  function newJuror(want, rand) {
+    const first = Float64Array.from([...want, ...want.map(() => CARE * (1 + 0.5 * normal(rand)))]);
+    return { now: first.slice(), first, m: new Float64Array(2 * SEEN), v: new Float64Array(2 * SEEN), steps: 0, weights: [] };
+  }
+  function likes({ now }, seen) {
+    let sum = 0;
+    for (let i = 0; i < SEEN; i++) sum -= Math.sqrt(1 + (now[SEEN + i] * (seen[i] - now[i])) ** 2);
+    return sum;
+  }
+  const prefers = (juror, a, b) => (1 - SLIP) / (1 + Math.exp(likes(juror, b) - likes(juror, a))) + SLIP / 2;
+
+  // Gradient descent (Adam) on how surprising your choices are, with a light pull back to the juror's first guess.
+  function fit(juror, choices) {
+    const { now, first, m, v, weights } = juror, slope = new Float64Array(2 * SEEN);
+    for (let step = 0; step < FIT_STEPS; step++) {
+      for (let i = 0; i < 2 * SEEN; i++) slope[i] = HOLD_ON * (now[i] - first[i]);
+      choices.forEach(({ won, lost }, c) => {
+        const said = prefers(juror, won, lost), p = (said - SLIP / 2) / (1 - SLIP), push = weights[c] * (1 - SLIP) * p * (1 - p) / said;
+        for (const [seen, sign] of [[won, push], [lost, -push]]) for (let i = 0; i < SEEN; i++) {
+          const off = seen[i] - now[i], care = now[SEEN + i], back = sign * care * off / Math.sqrt(1 + (care * off) ** 2);
+          slope[i] -= back * care; slope[SEEN + i] += back * off;
+        }
+      });
+      juror.steps++;
+      for (let i = 0; i < 2 * SEEN; i++) {
+        m[i] = 0.9 * m[i] + 0.1 * slope[i]; v[i] = 0.99 * v[i] + 0.01 * slope[i] ** 2;
+        now[i] -= RATE * (m[i] / (1 - 0.9 ** juror.steps)) / (Math.sqrt(v[i] / (1 - 0.99 ** juror.steps)) + 1e-8);
+      }
+    }
+  }
+
+  // The hand's skill is a crowd of ways to reach. Practice: try them and some new ones, keep each as often as the jury likes it, change them a little, again.
+  const CROWD = 80, ROUNDS = 5, ASK = 800;
+  function newLearner(rand) {
+    const anything = () => attempt(KEYS.map(() => 2 * rand() - 1));
+    const guess = anything().numbers;
+    const jury = Array.from({ length: JURY }, () => newJuror(attempt(guess.map((v) => v + 0.5 * normal(rand))).seen, rand));
+    const choices = [];
+    let crowd = Array.from({ length: CROWD }, anything), tried = crowd, pair = [pick(crowd, rand), pick(crowd, rand)];
+
+    function keep(tries) {
+      const reward = tries.map(({ seen }) => jury.reduce((sum, juror) => sum + likes(juror, seen), 0) / JURY), best = Math.max(...reward);
+      let total = 0;
+      const upTo = reward.map((r) => (total += Math.exp(r - best)));
+      return Array.from({ length: CROWD }, () => { const at = rand() * total; return tries[upTo.findIndex((t) => t > at)]; });
+    }
+    // What to show you: a hand from the crowd beside one from the last of the practice, whichever two the jurors are surest of and split on.
+    const unsure = (p) => -p * Math.log(p) - (1 - p) * Math.log(1 - p);
+    function ask() {
+      let best = -Infinity, chosen;
+      for (let i = 0; i < ASK; i++) {
+        const a = pick(crowd, rand), b = pick(tried, rand), says = jury.map((juror) => prefers(juror, a.seen, b.seen));
+        const split = unsure(says.reduce((x, y) => x + y) / JURY) - says.reduce((sum, p) => sum + unsure(p), 0) / JURY;
+        if (split > best) { best = split; chosen = [a, b]; }
+      }
+      return rand() < 0.5 ? chosen : [chosen[1], chosen[0]];
+    }
+
+    return {
+      pair: () => pair,
+      hand: () => pick(crowd, rand),
+      // Learns from one tap, a slice at a time so a page can draw in between. A slice of practice hands over the reaches it tried.
+      *choose(side) {
+        choices.push({ won: pair[side].seen, lost: pair[1 - side].seen });
+        for (const [i, juror] of jury.entries()) {
+          juror.weights.push(-Math.log(1 - rand()));
+          fit(juror, choices);
+          if (i % 8 === 7) yield [];
+        }
+        let tries = [...crowd, ...Array.from({ length: CROWD }, anything)];
+        for (let round = 0; round < ROUNDS; round++) {
+          tried = tries;
+          crowd = keep(tries);
+          yield tries;
+          const change = 0.18 * 0.6 ** round;
+          tries = [...crowd, ...crowd.map(({ numbers }) => attempt(numbers.map((v) => v + change * normal(rand))))];
+        }
+        pair = ask();
+      },
+    };
+  }
+
+  // ---- Seeing.
+
+  const PITCH = 16 * D, DISTANCE = 22, LOOK = [0, 1.5, 0];
+  function camera(turn, tip = 0) {
+    const p = PITCH + tip, f = [-Math.sin(turn) * Math.cos(p), -Math.sin(p), -Math.cos(turn) * Math.cos(p)];
+    const r = [Math.cos(turn), 0, -Math.sin(turn)];
+    const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+    return { eye: LOOK.map((v, i) => v - f[i] * DISTANCE), f, r, u };
+  }
+  function project({ eye, f, r, u }, p) {
+    const d = p.map((v, i) => v - eye[i]), dot = (a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2], depth = dot(f);
+    return { x: dot(r) * DISTANCE / depth, y: dot(u) * DISTANCE / depth, depth, scale: DISTANCE / depth };
+  }
+  const LIGHT = [0.12, 1, -0.1];
+
+  return { BALL, LIGHT, DISTANCE, camera, project, handParts, reach, holds, lerp, newLearner };
+})();
+</script>
+<script id="view">
+// Draws a hand, a ball and a table, with the light where the shadows say it is.
+const View = (() => {
+  const { BALL, LIGHT, DISTANCE, camera, handParts } = Core;
+  const FLOATS = 12, MOST = 48, SHADOW = 1024, REACH = 9;
+  const light = (() => {
+    const n = Math.hypot(...LIGHT), f = LIGHT.map((v) => -v / n), r = [1, 0, -f[0] / f[2] * 0];
+    const d = r[0] * f[0] + r[1] * f[1] + r[2] * f[2], x = r.map((v, i) => v - f[i] * d), m = Math.hypot(...x), rr = x.map((v) => v / m);
+    return { f, r: rr, u: [rr[1] * f[2] - rr[2] * f[1], rr[2] * f[0] - rr[0] * f[2], rr[0] * f[1] - rr[1] * f[0]] };
+  })();
+
+  const PLACE = `#version 300 es
+    precision highp float;
+    layout(location=0) in vec4 point; // xyz on a unit ball, w which end
+    layout(location=1) in vec4 a; layout(location=2) in vec4 b; layout(location=3) in vec4 ink;
+    void place(out vec3 p, out vec3 n) {
+      vec3 d = b.xyz - a.xyz; float len = length(d);
+      vec3 y = len > 1e-4 ? d / len : vec3(0, 1, 0);
+      vec3 x = normalize(abs(y.x) < .8 ? cross(y, vec3(1, 0, 0)) : cross(y, vec3(0, 0, 1))), z = cross(x, y);
+      n = x * point.x + y * point.y + z * point.z;
+      p = mix(a.xyz, b.xyz, point.w) + n * mix(a.w, b.w, point.w);
+    }
+    uniform vec3 sunR, sunU, sunF;
+    vec3 sun(vec3 p) { p -= vec3(0, 1, 0); return vec3(dot(p, sunR), dot(p, sunU), dot(p, sunF)) / ${REACH.toFixed(1)}; }`;
+  const SHADE = `#version 300 es
+    precision highp float; precision highp sampler2DShadow; precision highp sampler2D;
+    uniform sampler2DShadow dark; uniform sampler2D far; uniform vec3 sunF, eye; uniform float floorOnly;
+    in vec3 p, n, s; in vec4 colour; out vec4 paint;
+    // The higher the thing that blocks the light, the softer its shadow.
+    float lit(vec3 q, float turn) {
+      vec2 at = q.xy * .5 + .5; float here = q.z * .5 + .5 - .0016, gap = 0., hits = 0.;
+      for (int i = 0; i < 12; i++) {
+        float r = sqrt((float(i) + .5) / 12.), t = float(i) * 2.39996 + turn;
+        float z = texture(far, at + vec2(cos(t), sin(t)) * r * .022).r;
+        if (z < here) { gap += here - z; hits += 1.; }
+      }
+      if (hits < .5) return 1.;
+      float wide = clamp(gap / hits * .13, .0022, .02), sum = 0.;
+      for (int i = 0; i < 24; i++) {
+        float r = sqrt((float(i) + .5) / 24.), t = float(i) * 2.39996 + turn;
+        sum += texture(dark, vec3(at + vec2(cos(t), sin(t)) * r * wide, here));
+      }
+      return sum / 24.;
+    }
+    void main() {
+      vec3 N = normalize(n), L = -sunF, V = normalize(eye - p);
+      float turn = 6.283 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))));
+      float sunlit = lit(s, turn) * smoothstep(0., .25, dot(N, L)) * max(dot(N, L), 0.);
+      vec3 sky = mix(vec3(.30, .28, .29), vec3(.62, .65, .70), N.y * .5 + .5);
+      vec3 toBall = vec3(0, 1, 0) - p; float d = length(toBall);
+      float shut = d > 1.02 ? clamp(dot(N, toBall / d), 0., 1.) / (d * d) : 0.;
+      if (floorOnly < .5) sky *= mix(.75, 1., smoothstep(0., 1.6, p.y));
+      vec3 light = sky * (1. - .85 * shut) + vec3(.62, .58, .52) * sunlit;
+      float shine = pow(max(dot(N, normalize(L + V)), 0.), 40.) * colour.a * sunlit;
+      float rim = pow(1. - max(dot(N, V), 0.), 3.) * .12 * colour.a;
+      paint = vec4(pow(colour.rgb * light + shine * .35 + rim, vec3(1. / 2.2)), 1);
+    }`;
+
+  // Two half balls, pulled apart along the part's length.
+  function capsule() {
+    const AROUND = 28, UP = 9, points = [], index = [];
+    for (const end of [0, 1]) for (let i = 0; i <= UP; i++) for (let j = 0; j <= AROUND; j++) {
+      const lat = (end === 0 ? i / UP - 1 : i / UP) * Math.PI / 2, lon = 2 * Math.PI * j / AROUND;
+      points.push(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon), end);
+    }
+    const row = AROUND + 1;
+    for (let i = 0; i < 2 * UP + 1; i++) for (let j = 0; j < AROUND; j++) { const k = i * row + j; index.push(k, k + row, k + 1, k + 1, k + row, k + row + 1); }
+    return { points: new Float32Array(points), index: new Uint16Array(index) };
+  }
+
+  const SHELL = [0.74, 0.76, 0.78, 1], JOINT = [0.12, 0.125, 0.14, 0.6], SLEEVE = [0.12, 0.125, 0.14, 0.5], PAD = [0.2, 0.21, 0.23, 0.2];
+  const BALL_INK = [0.86, 0.23, 0.1, 0.8], TABLE = [0.66, 0.63, 0.58, 0];
+
+  function things(hand) {
+    const { digits, palm, arm } = handParts(hand), out = [];
+    const add = (p, ink) => out.push(...p.a, p.ra, ...p.b, p.rb, ...ink);
+    const dot = (at, r, ink) => add({ a: at, b: at, ra: r, rb: r }, ink);
+    dot(BALL, 1, BALL_INK);
+    for (const digit of digits) digit.forEach((p, i) => { add(p, SHELL); dot(p.a, p.ra * 1.045, JOINT); });
+    for (const p of palm) add(p, SHELL);
+    add(arm[0], JOINT); add(arm[1], SLEEVE);
+    return new Float32Array(out);
+  }
+
+  return function newView(canvas) {
+    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+    if (gl === null) throw new Error("This page draws with WebGL 2, and this browser has none.");
+    const build = (vertex, fragment) => {
+      const program = gl.createProgram();
+      for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, text); gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(program, shader);
+      }
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+      return { program, at: (name) => gl.getUniformLocation(program, name) };
+    };
+    const caster = build(`${PLACE} void main() { vec3 p, n; place(p, n); gl_Position = vec4(sun(p), 1); }`, `#version 300 es
+      precision highp float; void main() {}`);
+    const seen = `uniform vec3 eye, camR, camU, camF; uniform vec2 half_; out vec3 p, n, s; out vec4 colour;
+      void show() { vec3 d = p - eye; float z = dot(d, camF); s = sun(p); gl_Position = vec4(dot(d, camR) * ${DISTANCE.toFixed(1)} / half_.x, dot(d, camU) * ${DISTANCE.toFixed(1)} / half_.y, (z * 84. - 640.) / 76., z); }`;
+    const solid = build(`${PLACE} ${seen} void main() { place(p, n); colour = ink; show(); }`, SHADE);
+    const table = build(`${PLACE} ${seen} void main() { p = vec3(point.x, 0, point.z) * 60.; n = vec3(0, 1, 0); colour = vec4(${TABLE.join(",")}); show(); }`, SHADE);
+
+    const { points, index } = capsule();
+    const buffer = (target, data, use) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, use); return b; };
+    const solids = gl.createVertexArray(); gl.bindVertexArray(solids);
+    buffer(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    buffer(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
+    const parts = buffer(gl.ARRAY_BUFFER, MOST * FLOATS * 4, gl.DYNAMIC_DRAW);
+    for (const i of [0, 1, 2]) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, FLOATS * 4, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
+    const flat = gl.createVertexArray(); gl.bindVertexArray(flat);
+    buffer(gl.ARRAY_BUFFER, new Float32Array([-1, 0, -1, 0, 1, 0, -1, 0, -1, 0, 1, 0, 1, 0, 1, 0]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+
+    const depth = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, depth);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW, SHADOW);
+    const target = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+    gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+    const [compared, plain] = [true, false].map((compare) => {
+      const s = gl.createSampler(), filter = compare ? gl.LINEAR : gl.NEAREST;
+      gl.samplerParameteri(s, gl.TEXTURE_MIN_FILTER, filter); gl.samplerParameteri(s, gl.TEXTURE_MAG_FILTER, filter);
+      gl.samplerParameteri(s, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.samplerParameteri(s, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (compare) gl.samplerParameteri(s, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+      return s;
+    });
+    for (const unit of [0, 1]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, depth); gl.bindSampler(unit, unit === 0 ? compared : plain); }
+    gl.enable(gl.DEPTH_TEST);
+
+    return function draw(hand, turn, tip) {
+      const wide = canvas.width, tall = canvas.height, across = 3.75 * Math.max(1, wide / tall), cam = camera(turn, tip);
+      const data = things(hand), count = data.length / FLOATS;
+      gl.bindBuffer(gl.ARRAY_BUFFER, parts); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+      const sun = ({ at }) => { gl.uniform3fv(at("sunR"), light.r); gl.uniform3fv(at("sunU"), light.u); gl.uniform3fv(at("sunF"), light.f); };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(0, 0, SHADOW, SHADOW); gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(caster.program); sun(caster); gl.bindVertexArray(solids);
+      gl.drawElementsInstanced(gl.TRIANGLES, index.length, gl.UNSIGNED_SHORT, 0, count);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, wide, tall); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      for (const p of [solid, table]) {
+        gl.useProgram(p.program); sun(p);
+        gl.uniform3fv(p.at("eye"), cam.eye); gl.uniform3fv(p.at("camR"), cam.r); gl.uniform3fv(p.at("camU"), cam.u); gl.uniform3fv(p.at("camF"), cam.f);
+        gl.uniform2f(p.at("half_"), across, across * tall / wide);
+        gl.uniform1i(p.at("dark"), 0); gl.uniform1i(p.at("far"), 1); gl.uniform1f(p.at("floorOnly"), p === table ? 1 : 0);
+        gl.bindVertexArray(p === solid ? solids : flat);
+        if (p === solid) gl.drawElementsInstanced(gl.TRIANGLES, index.length, gl.UNSIGNED_SHORT, 0, count); else gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    };
+  };
+})();
+</script>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body { background: #35322f; color: #cfc8bd; font: 17px/1.3 system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  main { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); display: flex; flex-direction: column; gap: 14px; padding: 12px 12px 14px; max-width: 1500px; margin: auto; }
+  p { text-align: center; transition: opacity .8s; }
+  .key { flex: 1; min-height: 0; min-width: 0; position: relative; border: 0; padding: 0; border-radius: 26px; background: #191715; cursor: pointer; perspective: 900px; font: inherit; }
+  .key:focus-visible { outline: 3px solid #f0703a; outline-offset: 3px; }
+  .turning, .turning .key { cursor: grabbing; }
+  .cap { position: absolute; inset: 0 0 14px; border-radius: 26px; overflow: hidden; background: #e8e2d8; will-change: transform; box-shadow: 0 14px 0 #8d857a; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  @media (orientation: landscape) {
+    main { display: grid; grid-template: auto 1fr / 1fr 1fr; gap: 18px 22px; padding: 18px 26px 26px; }
+    p { grid-column: 1 / 3; }
+  }
+</style>
+<body>
+<main>
+  <p>Tap the better one.</p>
+  <button class="key" aria-label="The first hand"><div class="cap"><canvas></canvas></div></button>
+  <button class="key" aria-label="The second hand"><div class="cap"><canvas></canvas></div></button>
+</main>
+<script>
+const { lerp } = Core;
+const learner = Core.newLearner(Math.random);
+
+// ---- Sound. A key with some weight: a tick as it goes down, a knock as it lands.
+
+let audio;
+function knock({ from, to, long, loud, grit }) {
+  const t = audio.currentTime, out = audio.createGain(), tone = audio.createOscillator();
+  tone.frequency.setValueAtTime(from, t); tone.frequency.exponentialRampToValueAtTime(to, t + long * 0.6);
+  out.gain.setValueAtTime(loud, t); out.gain.exponentialRampToValueAtTime(0.0001, t + long);
+  tone.connect(out).connect(audio.destination); tone.start(t); tone.stop(t + long);
+  const noise = audio.createBufferSource(), rasp = audio.createGain(), band = audio.createBiquadFilter();
+  noise.buffer = audio.createBuffer(1, audio.sampleRate * 0.03, audio.sampleRate);
+  noise.buffer.getChannelData(0).forEach((_, i, a) => { a[i] = (Math.random() * 2 - 1) * (1 - i / a.length) ** 3; });
+  band.type = "bandpass"; band.frequency.value = grit; band.Q.value = 0.8; rasp.gain.value = loud * 0.9;
+  noise.connect(band).connect(rasp).connect(audio.destination); noise.start(t);
+}
+const DOWN = { from: 210, to: 130, long: 0.05, loud: 0.12, grit: 2600 };
+const LAND = { from: 165, to: 52, long: 0.17, loud: 0.5, grit: 1300 };
+
+// ---- Two keys, each with a hand on it.
+
+// A spring pulls x to its rest. Steps are small enough to stay steady when a frame is late.
+function spring(s, rest, stiff, damp, dt) {
+  for (let left = dt; left > 0; left -= 0.004) {
+    const h = Math.min(left, 0.004);
+    s.speed += (-stiff * (s.x - rest) - damp * s.speed) * h; s.x += s.speed * h;
+  }
+}
+
+const keys = [...document.querySelectorAll(".key")].map((button) => {
+  const canvas = button.querySelector("canvas");
+  return { button, canvas, cap: button.querySelector(".cap"), draw: View(canvas), press: { x: 0, speed: 0 }, lean: [0, 0], held: false, hand: undefined, script: [], since: 0 };
+});
+
+// A hand's move from above the ball (0) to arrived and open (1) to closed (2), only ever along the way it was tried.
+function along({ from, open, hand }, s) {
+  const reach = Math.min(1, s), shut = Math.max(0, s - 1);
+  return { at: from.at.map((v, i) => lerp(v, open.at[i], reach)), lean: open.lean, curls: open.curls.map((c, d) => c.map((v, j) => lerp(v, hand.curls[d][j], shut))) };
+}
+const above = (a, b, t) => ({ at: a.at.map((v, i) => lerp(v, b.at[i], t)), lean: lerp(a.lean, b.lean, t), curls: a.curls });
+const ease = (t) => t * t * (3 - 2 * t);
+
+// Scripts: lists of { long, pose }, played one after another.
+const goTo = (from, move, across, reach, shut) => [
+  { long: across, pose: (t) => above(from, move.from, ease(t)) },
+  { long: reach, pose: (t) => along(move, ease(t)) },
+  { long: shut, pose: (t) => along(move, 1 + ease(t)) },
+];
+const goBack = (move, open, lift) => [
+  { long: open, pose: (t) => along(move, 2 - t) },
+  { long: lift, pose: (t) => along(move, 1 - ease(t)) },
+];
+const stay = (move, long) => [{ long, pose: () => along(move, 2) }];
+
+let ready = false, study, taps = 0;
+function show(from) {
+  learner.pair().forEach(({ move }, i) => keys[i].script.push(...goTo(from?.[i].from ?? move.from, move, from === undefined ? 0.01 : 0.12, 0.34, 0.26)));
+}
+show();
+
+const PRACTICE = [0.2, 0.17, 0.15, 0.13, 0.12, 0.12];
+function choose(side) {
+  ready = false; taps++;
+  if (taps === 2) document.querySelector("p").style.opacity = 0;
+  const last = learner.pair().map((r) => r.move);
+  keys.forEach((key, i) => { key.script = [...(i === side ? stay(last[i], 0.22) : []), ...goBack(last[i], 0.1, i === side ? 0.12 : 0.2)]; key.since = 0; });
+  study = { slices: learner.choose(side), last, round: 0 };
+}
+// One slice of learning a frame. Every reach you see between taps is one it tried.
+function learn() {
+  const { value: tries, done } = study.slices.next();
+  if (done) { show(study.last); study = undefined; return; }
+  if (tries.length === 0) return;
+  const beat = PRACTICE[study.round++];
+  keys.forEach((key, i) => {
+    const move = tries[Math.floor(Math.random() * tries.length)].move;
+    key.script.push(...goTo(study.last[i].from, move, beat * 0.2, beat * 0.35, beat * 0.2), ...goBack(move, beat * 0.1, beat * 0.25));
+    study.last[i] = move;
+  });
+}
+
+// ---- Turning. Any drag turns the view, from its first pixel; let go and it springs back to your seat.
+
+const turn = { x: 0, speed: 0 }, tip = { x: 0, speed: 0 };
+const PER_PIXEL = 0.0075, TAP = 8;
+let finger;
+
+addEventListener("pointerdown", (e) => {
+  if (finger !== undefined) return;
+  audio ??= new AudioContext();
+  if (audio.state === "suspended") audio.resume();
+  const key = keys.find((k) => k.button.contains(e.target));
+  finger = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, turn: turn.x, tip: tip.x, key, tap: true };
+  document.body.setPointerCapture(e.pointerId);
+  if (key === undefined) return;
+  const box = key.button.getBoundingClientRect();
+  key.held = true;
+  key.lean = [(e.clientX - box.left) / box.width - 0.5, (e.clientY - box.top) / box.height - 0.5];
+  knock(DOWN);
+});
+addEventListener("pointermove", (e) => {
+  if (finger?.id !== e.pointerId) return;
+  finger.turn -= (e.clientX - finger.x) * PER_PIXEL;
+  finger.tip = Math.min(1.15, Math.max(-0.2, finger.tip + (e.clientY - finger.y) * PER_PIXEL * 0.7));
+  finger.x = e.clientX; finger.y = e.clientY;
+  if (finger.tap && Math.hypot(finger.x - finger.startX, finger.y - finger.startY) > TAP) {
+    finger.tap = false;
+    if (finger.key !== undefined) finger.key.held = false;
+    document.body.classList.add("turning");
+  }
+});
+function letGo(e) {
+  if (finger?.id !== e.pointerId) return;
+  const { key, tap } = finger;
+  finger = undefined;
+  document.body.classList.remove("turning");
+  const round = 2 * Math.PI * Math.round(turn.x / (2 * Math.PI));
+  turn.x -= round;
+  if (key === undefined) return;
+  key.held = false;
+  if (tap && e.type === "pointerup") land(key);
+}
+function land(key) {
+  key.press.speed = Math.max(key.press.speed, 14);
+  knock(LAND);
+  navigator.vibrate?.(9);
+  if (ready) choose(keys.indexOf(key));
+}
+addEventListener("pointerup", letGo);
+addEventListener("pointercancel", letGo);
+addEventListener("contextmenu", (e) => e.preventDefault());
+addEventListener("keydown", (e) => {
+  const key = keys.find((k) => k.button === document.activeElement);
+  if (e.repeat || key === undefined || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault(); audio ??= new AudioContext(); land(key);
+});
+
+// ---- Every frame.
+
+let before = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - before) / 1000);
+  before = now;
+  if (study !== undefined) learn();
+  if (finger !== undefined) {
+    const follow = 1 - Math.exp(-dt * 28);
+    for (const [s, to] of [[turn, finger.turn], [tip, finger.tip]]) { const was = s.x; s.x += (to - s.x) * follow; s.speed = dt > 0 ? lerp(s.speed, (s.x - was) / dt, 0.4) : 0; }
+  } else { spring(turn, 0, 42, 7.5, dt); spring(tip, 0, 42, 9, dt); }
+
+  for (const key of keys) {
+    key.since += dt;
+    while (key.script.length > 1 && key.since >= key.script[0].long) { key.since -= key.script[0].long; key.script.shift(); }
+    key.hand = key.script[0].pose(Math.min(1, key.since / key.script[0].long));
+
+    spring(key.press, key.held ? 0.8 : 0, key.held ? 1500 : 520, key.held ? 60 : 13, dt);
+    const { x } = key.press, [lx, ly] = key.lean;
+    key.cap.style.transform = `translateY(${(x * 13).toFixed(2)}px) scale(${(1 - x * 0.012).toFixed(4)}) rotateX(${(-ly * x * 5).toFixed(2)}deg) rotateY(${(lx * x * 5).toFixed(2)}deg)`;
+    key.cap.style.boxShadow = `0 ${Math.max(0, 14 - x * 13).toFixed(1)}px 0 #8d857a`;
+
+    const sharp = Math.min(2, devicePixelRatio), wide = Math.round(key.canvas.clientWidth * sharp), tall = Math.round(key.canvas.clientHeight * sharp);
+    if (key.canvas.width !== wide || key.canvas.height !== tall) { key.canvas.width = wide; key.canvas.height = tall; }
+    key.draw(key.hand, turn.x, tip.x);
+  }
+  // You can choose from when the hands begin to close.
+  if (!ready && study === undefined && keys.every((k) => k.script.length === 1)) ready = true;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
