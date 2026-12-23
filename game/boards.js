@@ -20,7 +20,17 @@ export function boards(say, from, done) {
   // ---- The board, which springs to wherever the machine puts it.
 
   const across = (i) => 2 * i / (FINE - 1) - 1;
-  function move() { for (let j = 0; j < FINE; j++) for (let i = 0; i < FINE; i++) aim[j * FINE + i] = rise * machine.out([across(i), across(j)]); }
+  // Asking a net about the whole board takes a while, so it is asked a third at a time, and the board follows once every third frame.
+  const THIRD = Math.ceil(FINE / 3), asked = new Float32Array(FINE * FINE);
+  let stale = false, row = 0;
+  function move() { stale = true; }
+  function look() {
+    if (!stale && row === 0) return false;
+    if (row === 0) stale = false;
+    for (const end = Math.min(FINE, row + THIRD); row < end; row++) for (let i = 0; i < FINE; i++) asked[row * FINE + i] = rise * machine.out([across(i), across(row)]);
+    if (row === FINE) { row = 0; aim.set(asked); }
+    return true;
+  }
   function follow(dt) {
     const [stiff, damp] = still.matches ? [120, 22] : [190, 7.5];
     let most = 0;
@@ -59,7 +69,7 @@ export function boards(say, from, done) {
   // ---- The years. Each era is { year, words, begin, down, up, frame }, and moves on with next().
 
   function tell(y, w = words) { if (y !== year || w !== words) say(year = y, words = w); }
-  function next() { at++; era = eras.shift(); rest = 0; chosen = undefined; due = era.year ?? due; if (year === 0) year = due; tell(year, era.words ?? ""); era.begin(); }
+  function next() { at++; era = eras.shift(); rest = 0; chosen = undefined; due = era.year ?? due; if (year === 0) say(year = due, words = era.words ?? ""); else tell(year, era.words ?? ""); era.begin(); }
   const glow = (which) => dots.forEach((d) => { d.glow = which(d); });
 
   let deck = [], presses = 0, chosen;
@@ -78,7 +88,7 @@ export function boards(say, from, done) {
   });
 
   const flat = { year: 1958, words: "A five-ton computer learns to tell left from right.", ...perceptron(0.35),
-    begin() { machine = newPerceptron([-0.3, 0.62, 0.05]); rise = 1.5; move(); high.set(aim); bring(patterns.two(rand)); },
+    begin() { machine = newPerceptron([-0.3, 0.62, 0.05]); rise = 1.5; move(); while (look()); high.set(aim); bring(patterns.two(rand)); },
     frame(dt) {
       if (!settled(machine, dots)) rest = 0; else if ((rest += dt) > 1.8) next();
       return rest > 0;
@@ -157,7 +167,7 @@ export function boards(say, from, done) {
   const table = { begin() {
       const near = (d) => Math.hypot(...d.at) + (d.wants === 1 ? 0 : 9);
       kept = dots.reduce((a, b) => (near(b) < near(a) ? b : a)); kept.wants = 1; settle();
-      leaving.push(...dots.filter((d) => d !== kept)); leaving.forEach((d) => { d.size.x += 3 * rand(); }); dots = [kept]; aim.fill(0);
+      leaving.push(...dots.filter((d) => d !== kept)); leaving.forEach((d) => { d.size.x += 3 * rand(); }); dots = [kept]; stale = false; row = 0; aim.fill(0);
     },
     down() {}, up() {},
     frame(dt) { tabled = Math.min(1, tabled + dt / (still.matches ? 0.6 : LONG)); if (tabled === 1) done(); return true; } };
@@ -198,6 +208,7 @@ export function boards(say, from, done) {
       if (year < due && (turned += dt) > 0.09) { turned = 0; tell(year + 1); }
       let moving = drift(dt);
       moving = era.frame(dt) || moving;
+      moving = look() || moving;
       moving = follow(dt) || moving;
       if (era === flat && presses === 0 && !main.held && (rest -= dt) < -4) { rest = 0; nudge(main); }
       draw(main, picture());

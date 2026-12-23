@@ -141,20 +141,25 @@ function frame(now) {
   let moving = look(dt);
   for (const key of keys) {
     if (key.left > 0 && (key.left -= dt) <= 0 && key.held && finger?.key !== key) release(key);
-    const { press, room, cap, canvas, button, lean: [lx, ly] } = key;
+    const { press, room, cap, button, lean: [lx, ly] } = key;
     const asks = !key.held && key.asks > 0 && (key.asks -= dt) > 0;
     moving = spring(press, key.held ? 0.85 : asks ? 0.42 : 0, key.held ? 1500 : asks ? 160 : 520, key.held ? 60 : asks ? 25 : still.matches ? 46 : 13, dt) || asks || moving;
     moving = spring(room, key.wants, 90, 19, dt) || moving;
+    if (key.wants === 0 && document.activeElement === button) keys.find((k) => k !== key).button.focus();
     const { x } = press;
     button.style.flexGrow = Math.max(0, room.x).toFixed(4);
     button.style.visibility = room.x > 0.01 ? "visible" : "hidden";
     cap.style.transform = `translateY(${(x * 13).toFixed(2)}px) scale(${(1 - x * 0.012).toFixed(4)}) rotateX(${(-ly * x * 5).toFixed(2)}deg) rotateY(${(lx * x * 5).toFixed(2)}deg)`;
     cap.style.boxShadow = `0 ${Math.max(0, 14 - x * 13).toFixed(1)}px 0 var(--edge)`;
-    const sharp = Math.min(2, devicePixelRatio), wide = Math.round(cap.clientWidth * sharp), tall = Math.round(cap.clientHeight * sharp);
-    if (canvas.width !== wide || canvas.height !== tall) { canvas.width = wide; canvas.height = tall; }
   }
   document.body.style.setProperty("--two", Math.min(keys[0].room.x, keys[1].room.x).toFixed(4));
   moving = act.frame(dt) || moving;
   if (moving) requestAnimationFrame(frame); else running = false;
 }
-addEventListener("resize", wake);
+const sizes = new ResizeObserver((all) => {
+  const sharp = Math.min(2, devicePixelRatio);
+  for (const { target, contentRect: { width, height } } of all) { target.width = Math.round(width * sharp); target.height = Math.round(height * sharp); }
+  if (act !== undefined && !view.lost) act.frame(0); // A canvas that changes size goes blank.
+  wake();
+});
+for (const { canvas } of keys) sizes.observe(canvas);

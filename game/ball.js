@@ -2,7 +2,7 @@
 import { BALL, ballGap } from "./hand.js";
 
 const GRAVITY = 60, GRIP = 0.9; // GRIP is how much friction: a push sideways slips past this share of the push inwards.
-const STEP = 0.001;
+const STEP = 0.002;
 const SOFT = { stiff: 6000, damp: 90, cling: 3000 }, TABLE = { stiff: 9000, damp: 28, cling: 1500 };
 const HOME = 9, SLOW = 5; // The table is felt and very slightly dished, so a loose ball slows and comes home.
 

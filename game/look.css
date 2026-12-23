@@ -15,7 +15,7 @@ main { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-righ
 .key:focus-visible, #mute:focus-visible { outline: 3px solid #f0703a; outline-offset: 3px; border-radius: 26px; }
 #lost { display: none; position: absolute; inset: 50% 0 auto; padding: 0 32px; text-align: center; text-wrap: balance; font-size: 19px; }
 .lost #lost { display: block; animation: late 5s step-end; }
-.lost #keys { opacity: .25; }
+.lost #keys { opacity: .12; }
 @keyframes late { from { visibility: hidden; } }
 .turning, .turning .key { cursor: grabbing; }
 .cap { position: absolute; inset: 0 0 14px; border-radius: 26px; overflow: hidden; background: #e8e2d8; will-change: transform; }

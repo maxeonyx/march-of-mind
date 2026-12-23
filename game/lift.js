@@ -5,14 +5,16 @@ import { advance, isHome, newBall } from "./ball.js";
 export const ease = (t) => t * t * (3 - 2 * t);
 
 // From above the ball (0) to arrived and open (1) to closed (2), only ever along the way it was tried.
-export function along({ from, open, hand }, s) {
-  const reach = Math.min(1, s), shut = Math.max(0, s - 1);
-  return { ...open, at: from.at.map((v, i) => lerp(v, open.at[i], reach)), curls: open.curls.map((c, d) => c.map((v, j) => lerp(v, hand.curls[d][j], shut))) };
+export function along(move, s) {
+  const { from, open, hand } = move;
+  return { ...open, at: from.at.map((v, i) => lerp(v, open.at[i], Math.min(1, s))), curls: closing(move, Math.max(0, s - 1), hand) };
 }
+// Every joint curls at once, and each stops where something stopped it.
+export const closing = ({ open, curl }, t, shut) => open.curls.map((digit, d) => digit.map((c, j) => Math.min(shut.curls[d][j], lerp(c, curl, t))));
 
 // ---- Alone: up, right to the glass, over to show its palm, and open.
 
-const GLASS = [0, 5.1, 7.2], OVER = 106 * Math.PI / 180;
+const GLASS = [0, 4.3, 7.2], OVER = 106 * Math.PI / 180;
 const LIFT = { rise: 0.6, bring: 1.15, show: 0.35, open: 0.4, wait: 0.9 };
 export const [UP, THERE, SHOWN, OPENED] = [LIFT.rise, LIFT.bring, LIFT.show, LIFT.open].map((sum => (v) => (sum += v))(0));
 export const LIFT_LONG = OPENED + LIFT.wait;
@@ -41,9 +43,9 @@ export function leaving(move, t) {
 export const BEAT = 0.004;
 export const solid = (hand) => { const { digits, palm, arm } = handParts(hand); return [...digits.flat(), ...palm, ...arm]; };
 // Moves the ball along with a hand from pose(t), for so many beats, and says how hard the table was hit.
-export function carry(ball, partsAt, t, beats) {
+export function carry(ball, partsAt, t, beats, beat = BEAT) {
   let before = partsAt(t), hard = 0;
-  for (let i = 1; i <= beats; i++) { const after = partsAt(t + i * BEAT); hard = Math.max(hard, advance(ball, before, after, BEAT)); before = after; }
+  for (let i = 1; i <= beats; i++) { const after = partsAt(t + i * beat); hard = Math.max(hard, advance(ball, before, after, beat)); before = after; }
   return hard;
 }
 
@@ -55,18 +57,18 @@ export function raising(move, t) {
 }
 // What will happen to its ball, found by trying it: { long, up, leaves, at(t) }. Yields often, so a page can draw in between.
 export function* rehearse(move) {
-  const EVERY = 4, raised = ([x, y, z], by) => [x, y + by, z], shut = raising(move, SQUEEZE), parts = solid(shut);
+  const LONG = 0.008, EVERY = 2, raised = ([x, y, z], by) => [x, y + by, z], shut = raising(move, SQUEEZE), parts = solid(shut);
   // Once it has squeezed, it only goes up, all in one piece.
   const partsAt = (t) => { const pose = raising(move, t), by = pose.at[1] - shut.at[1]; return t < SQUEEZE ? solid(pose) : parts.map(({ a, b, ra, rb }) => ({ a: raised(a, by), b: raised(b, by), ra, rb })); };
   const ball = newBall(), path = [...ball.at], up = () => ball.at[1] > 3;
   let t = 0, leaves = Infinity;
-  for (; t < RAISE_LONG || (!up() && !isHome(ball) && t < 5); t += EVERY * BEAT) {
-    carry(ball, partsAt, t, EVERY);
+  for (; t < RAISE_LONG || (!up() && !isHome(ball) && t < 5); t += EVERY * LONG) {
+    carry(ball, partsAt, t, EVERY, LONG);
     path.push(...ball.at);
     if (leaves === Infinity && ball.at[1] > 1.6) leaves = t;
     yield;
   }
   const last = path.length / 3 - 1;
-  return { long: t, up: up(), leaves, at(when) { const k = 3 * Math.min(last, Math.floor(when / (EVERY * BEAT))); return [path[k], path[k + 1], path[k + 2]]; } };
+  return { long: t, up: up(), leaves, at(when) { const k = 3 * Math.min(last, Math.floor(when / (EVERY * LONG))); return [path[k], path[k + 1], path[k + 2]]; } };
 }
 export function liftsBall(move) { const work = rehearse(move); for (;;) { const { done, value } = work.next(); if (done) return value.up; } }

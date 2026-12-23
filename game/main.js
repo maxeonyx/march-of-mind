@@ -20,12 +20,17 @@ const teach = (from) => play(hands(say, from, (key, learner, field) => {
 // ---- Leave, and you come back to where you were. Once you've seen the end, it starts again.
 
 const KEPT = "march-of-mind";
-const keep = () => { const saved = act?.save?.(); if (saved === undefined) localStorage.removeItem(KEPT); else localStorage.setItem(KEPT, JSON.stringify(saved)); };
+// A browser that keeps nothing for any page refuses even to be asked.
+const shelf = (() => { try { return localStorage; } catch { return undefined; } })();
+function keep() {
+  const saved = act?.save?.();
+  if (saved === undefined) shelf?.removeItem(KEPT); else shelf?.setItem(KEPT, JSON.stringify(saved));
+}
 document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
 addEventListener("pagehide", keep);
 
 if (view === undefined) document.body.classList.add("lost");
 else {
-  const { board = 0, taught } = JSON.parse(localStorage.getItem(KEPT) ?? "{}");
+  const { board = 0, taught } = JSON.parse(shelf?.getItem(KEPT) ?? "{}");
   if (taught !== undefined) teach(taught); else play(boards(say, board, () => teach({})));
 }

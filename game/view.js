@@ -240,7 +240,7 @@ function ready(gl) {
   gl.enable(gl.DEPTH_TEST); gl.clearColor(...ROOM, 1); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
   return function paint(scene, cam, width, height) {
-    const { ball = [0, -99, 0, 1], floorAt = 0, sun = HAND_AND_BALL, fade = [12, 45], cold = 0, water, time = 0 } = scene;
+    const { ball = [0, 99, 0, 1], floorAt = 0, sun = HAND_AND_BALL, fade = [12, 45], cold = 0, water, time = 0 } = scene;
     const seated = Math.hypot(cam.eye[0], cam.eye[2]); // How far past the middle you can see.
     const values = {
       eye: cam.eye, camR: cam.r, camU: cam.u, camF: cam.f, span: span(width, height), sunR: light.r, sunU: light.u, sunF: light.f, sunAt: sun.at, sunReach: sun.reach,

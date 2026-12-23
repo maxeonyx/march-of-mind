@@ -29,7 +29,8 @@ function likes({ now }, seen) {
   for (let i = 0; i < SEEN; i++) sum -= Math.sqrt(1 + (now[SEEN + i] * (seen[i] - now[i])) ** 2);
   return sum;
 }
-const prefers = (juror, a, b) => (1 - SLIP) / (1 + Math.exp(likes(juror, b) - likes(juror, a))) + SLIP / 2;
+// The chance it gives that you'd pick the first of two, from how much it likes each.
+const prefers = (a, b) => (1 - SLIP) / (1 + Math.exp(b - a)) + SLIP / 2;
 
 // Gradient descent (Adam) on how surprising your choices are, with a light pull back to the juror's first guess.
 function fit(juror, choices) {
@@ -37,7 +38,7 @@ function fit(juror, choices) {
   for (let step = 0; step < FIT_STEPS; step++) {
     for (let i = 0; i < 2 * SEEN; i++) slope[i] = HOLD_ON * (now[i] - first[i]);
     choices.forEach(({ won, lost }, c) => {
-      const said = prefers(juror, won, lost), p = (said - SLIP / 2) / (1 - SLIP), push = weights[c] * FADE ** (choices.length - 1 - c) * (1 - SLIP) * p * (1 - p) / said;
+      const said = prefers(likes(juror, won), likes(juror, lost)), p = (said - SLIP / 2) / (1 - SLIP), push = weights[c] * FADE ** (choices.length - 1 - c) * (1 - SLIP) * p * (1 - p) / said;
       for (const [seen, sign] of [[won, push], [lost, -push]]) for (let i = 0; i < SEEN; i++) {
         const off = seen[i] - now[i], care = now[SEEN + i], back = sign * care * off / Math.sqrt(1 + (care * off) ** 2);
         slope[i] -= back * care; slope[SEEN + i] += back * off;
@@ -68,12 +69,13 @@ export function newLearner(rand, saved) {
     return Array.from({ length: CROWD }, () => { const at = rand() * total; return tries[upTo.findIndex((t) => t > at)]; });
   }
   // What to show you: one of the hands it thinks you'd like best, beside one from early in its practice, whichever two the jurors are most split over.
-  const favourites = () => [...crowd].sort((a, b) => reward(b) - reward(a)).slice(0, CROWD / 4);
+  const favourites = () => crowd.map((r) => [reward(r), r]).sort(([a], [b]) => b - a).slice(0, CROWD / 4).map(([, r]) => r);
   const unsure = (p) => -p * Math.log(p) - (1 - p) * Math.log(1 - p);
   function ask(liked) {
     let most = -Infinity, chosen;
+    const known = new Map(), opinions = (r) => known.get(r) ?? known.set(r, jury.map((juror) => likes(juror, r.seen))).get(r);
     for (let i = 0; i < ASK; i++) {
-      const a = pick(liked, rand), b = pick(tried, rand), says = jury.map((juror) => prefers(juror, a.seen, b.seen));
+      const a = pick(liked, rand), b = pick(tried, rand), of = opinions(b), says = opinions(a).map((v, j) => prefers(v, of[j]));
       const split = unsure(says.reduce((x, y) => x + y) / JURY) - says.reduce((sum, p) => sum + unsure(p), 0) / JURY;
       if (split > most) { most = split; chosen = [a, b]; }
     }
@@ -102,7 +104,7 @@ export function newLearner(rand, saved) {
       for (const [i, juror] of jury.entries()) {
         juror.weights.push(-Math.log(1 - rand()));
         fit(juror, choices);
-        if (i % 8 === 7) yield [];
+        if (i % 4 === 3) yield [];
       }
       let tries = [...crowd, ...Array.from({ length: CROWD }, anything)];
       for (let round = 0; round < ROUNDS; round++) {

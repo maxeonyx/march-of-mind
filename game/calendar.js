@@ -9,7 +9,7 @@ export function say(year, words) {
 const DAY = 86400000, FROM = new Date(2017, 0, 1);
 let left = 1; // How much of the way from 2017 to today is still to go.
 export const whatIsLeft = () => left;
-const words = (options) => (date) => date.toLocaleDateString(undefined, options);
+const words = (options) => { const { format } = new Intl.DateTimeFormat(undefined, options); return (date) => format(date); };
 const year = words({ year: "numeric" }), month = words({ month: "long", year: "numeric" }), day = words({ day: "numeric", month: "long", year: "numeric" });
 function tick() {
   const now = new Date();

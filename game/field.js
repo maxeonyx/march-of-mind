@@ -7,7 +7,7 @@ import { draw, keys, looking, nudge, still, spring, turn, tip } from "./stage.js
 import { camera, project, span } from "./camera.js";
 import { play } from "./sound.js";
 
-const SPACE = 6.2, FAR = 37, WAVE = 4.6, PULL = 4.2, BACK = 1.8, DROP = 0.9, CUFF = 0.16, THINK = 4; // Milliseconds a frame for working out what will happen.
+const SPACE = 6.2, FAR = 37, WAVE = 4.6, PULL = 4.2, BACK = 1.8, DROP = 0.9, CUFF = 0.16, THINK = 5; // Milliseconds a frame for working out what will happen.
 function places(rand) {
   const all = [];
   for (let j = -6; j <= 6; j++) for (let i = -7; i <= 7; i++) {
@@ -22,7 +22,8 @@ export function newField(learner, mine, rand) {
     const far = Math.hypot(x, z);
     return { x, z, far, move: far === 0 ? mine : learner.hand().move, size: { x: far === 0 ? 1 : 0, speed: 0 }, starts: (FAR - z) / (2 * FAR) * WAVE + 0.12 * rand(), t: 0, ball: 0, clicked: false };
   });
-  const work = (function* () { for (const h of hands) h.path = yield* rehearse(h.move); })();
+  const paths = new Map(); // Many of them learned the very same way.
+  const work = (function* () { for (const h of hands) { if (!paths.has(h.move)) paths.set(h.move, yield* rehearse(h.move)); h.path = paths.get(h.move); } })();
   // Works out what each lift will do, from the front, a little at a time, before anyone asks.
   function think(long = THINK) { for (const until = performance.now() + long; performance.now() < until && !work.next().done;); }
 

@@ -2,7 +2,7 @@
 import { lerp } from "./hand.js";
 import { ORANGE, addHand } from "./paint.js";
 import { newField } from "./field.js";
-import { BEAT, LEAVE, LIFT_LONG, SHOWN, along, carry, ease, leaving, lifting, solid, squeeze } from "./lift.js";
+import { BEAT, LEAVE, LIFT_LONG, SHOWN, along, carry, closing, ease, leaving, lifting, solid, squeeze } from "./lift.js";
 import { knock, newBall, isHome } from "./ball.js";
 import { newLearner } from "./learn.js";
 import { draw, keys, looking, nudge, settle, still, tip, turn } from "./stage.js";
@@ -104,7 +104,7 @@ export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left 
   // The hand and the ball together, a beat at a time, however long the frames are.
   function hold(seat, dt) {
     const { move } = learner.pair()[only], tight = squeeze(move);
-    const gripped = (g) => ({ ...tight, curls: tight.curls.map((d, i) => d.map((c, j) => lerp(move.open.curls[i][j], c, ease(g)))) });
+    const gripped = (g) => ({ ...tight, curls: closing(move, ease(g), tight) });
     const beats = Math.floor((owed + dt) / BEAT);
     owed += dt - beats * BEAT;
     if (mode === "alone") {
@@ -156,7 +156,7 @@ export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left 
         if ((asked += dt) > ASK) { asked = 0; nudge(keys[only]); }
         if (lifts > 0 && (waited += dt) > WAIT) company();
       }
-      if (mode === "alone" || mode === "lift") field.think(2);
+      if (mode === "alone" || mode === "lift") field.think(4);
       return moving;
     },
   };
