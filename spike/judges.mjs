@@ -2,12 +2,12 @@
 import { readFileSync } from "node:fs";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 const html = readFileSync(new URL("hand.html", import.meta.url), "utf8");
-// NAME=value in the environment's SET tries the page with one of its constants changed.
+// SET="old text => new text" plays the page with that one thing changed.
 let source = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-for (const [name, value] of (process.env.SET ?? "").split(";").filter((x) => x !== "").map((x) => x.split("="))) {
-  const now = source.replace(new RegExp(`\\b${name} = [^,;]+(?=[,;])`), `${name} = ${value}`);
-  if (now === source) throw new Error(`nothing in the page to set: ${name}`);
-  source = now;
+if (process.env.SET !== undefined) {
+  const [old, now] = process.env.SET.split(" => ");
+  if (source.split(old).length !== 2) throw new Error(`the page has ${source.split(old).length - 1} of: ${old}`);
+  source = source.replace(old, now);
 }
 export const Core = new Function(source + "return Core")();
 const { BALL, LIGHT, camera, project, handParts, holds, lerp } = Core;
@@ -86,7 +86,7 @@ if (process.argv[1].endsWith("judges.mjs") && isMainThread) {
   })));
   // Each tap is one pair shown to the judge; "ends" is what the hand then does left to itself.
   const steps = [0, 5, 10, 15, 20, 25, 30, 40, 60].filter((t) => t <= taps);
-  console.log("judge    looks right from the front, of the hands shown at tap " + steps.map((t) => String(t).padStart(4)).join(" ") + " | right from tap | ends: holds, looks right and holds, looks right and doesn't");
+  console.log("judge    looks right from the front, of the hands shown at tap " + steps.map((t) => String(t).padStart(4)).join(" ") + " | right from tap | ends: holds, looks right and holds, looks right and doesn't, and is out by over 1.5 radii");
   for (const kind of kinds) {
     const share = (t, which, f) => logs[kind].reduce((sum, log) => sum + log[t][which].filter(f).length / 2, 0) / games;
     // From the first tap after which four in five of the hands shown look right.
@@ -96,7 +96,7 @@ if (process.argv[1].endsWith("judges.mjs") && isMainThread) {
       return first;
     }).sort((a, b) => a - b);
     console.log(kind.padEnd(66), steps.map((t) => pc(share(t, "shown", (h) => h.right))).join(" "), "|", [0.25, 0.5, 0.75].map((q) => String(from[Math.floor(games * q)]).replace("Infinity", "never")).join(" "),
-      "|", [(h) => h.held, (h) => h.right && h.held, (h) => h.right && !h.held].map((f) => pc(share(taps, "skill", f))).join(" "));
+      "|", [(h) => h.held, (h) => h.right && h.held, (h) => h.right && !h.held, (h) => h.right && !h.held && h.hand.at[2] > 1.5].map((f) => pc(share(taps, "skill", f))).join(" "));
   }
   console.log(`${games} games of ${taps} taps, ${Math.round((Date.now() - start) / 1000)} s`);
 } else if (!isMainThread && workerData?.kinds !== undefined) {

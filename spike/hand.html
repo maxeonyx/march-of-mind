@@ -303,10 +303,12 @@ const View = (() => {
     void main() {
       vec3 N = normalize(n), L = -sunF, V = normalize(eye - p);
       float turn = 6.283 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))));
-      float sunlit = lit(s, turn) * smoothstep(0., .25, dot(N, L)) * max(dot(N, L), 0.);
+      // Right where the ball stands, the shadow map is too coarse to see that no light gets under it.
+      float under = floorOnly > .5 ? smoothstep(.1, .4, length(p.xz)) : 1.;
+      float sunlit = under * lit(s, turn) * smoothstep(0., .25, dot(N, L)) * max(dot(N, L), 0.);
       vec3 sky = mix(vec3(.30, .28, .29), vec3(.62, .65, .70), N.y * .5 + .5);
       vec3 toBall = vec3(0, 1, 0) - p; float d = length(toBall);
-      float shut = d > 1.02 ? clamp(dot(N, toBall / d), 0., 1.) / (d * d) : 0.;
+      float shut = floorOnly > .5 || d > 1.02 ? clamp(dot(N, toBall / d), 0., 1.) / (d * d) : 0.;
       if (floorOnly < .5) sky *= mix(.75, 1., smoothstep(0., 1.6, p.y));
       vec3 light = sky * (1. - .85 * shut) + vec3(.62, .58, .52) * sunlit;
       float shine = pow(max(dot(N, normalize(L + V)), 0.), 40.) * colour.a * sunlit;
@@ -358,7 +360,7 @@ const View = (() => {
     const caster = build(`${PLACE} void main() { vec3 p, n; place(p, n); gl_Position = vec4(sun(p), 1); }`, `#version 300 es
       precision highp float; void main() {}`);
     const seen = `uniform vec3 eye, camR, camU, camF; uniform vec2 half_; out vec3 p, n, s; out vec4 colour;
-      void show() { vec3 d = p - eye; float z = dot(d, camF); s = sun(p); gl_Position = vec4(dot(d, camR) * ${DISTANCE.toFixed(1)} / half_.x, dot(d, camU) * ${DISTANCE.toFixed(1)} / half_.y, (z * 84. - 640.) / 76., z); }`;
+      void show() { vec3 d = p - eye; float z = dot(d, camF); s = sun(p + n * .03); gl_Position = vec4(dot(d, camR) * ${DISTANCE.toFixed(1)} / half_.x, dot(d, camU) * ${DISTANCE.toFixed(1)} / half_.y, (z * 84. - 640.) / 76., z); }`;
     const solid = build(`${PLACE} ${seen} void main() { place(p, n); colour = ink; show(); }`, SHADE);
     const table = build(`${PLACE} ${seen} void main() { p = vec3(point.x, 0, point.z) * 60.; n = vec3(0, 1, 0); colour = vec4(${TABLE.join(",")}); show(); }`, SHADE);
 
@@ -471,24 +473,26 @@ function along({ from, open, hand }, s) {
   const reach = Math.min(1, s), shut = Math.max(0, s - 1);
   return { at: from.at.map((v, i) => lerp(v, open.at[i], reach)), lean: open.lean, curls: open.curls.map((c, d) => c.map((v, j) => lerp(v, hand.curls[d][j], shut))) };
 }
-const above = (a, b, t) => ({ at: a.at.map((v, i) => lerp(v, b.at[i], t)), lean: lerp(a.lean, b.lean, t), curls: a.curls });
+// Between two reaches it crosses high enough to clear the ball.
+const HIGH = 0.5;
+const across = (last, move, t) => { const a = along(last, HIGH), b = along(move, HIGH); return { at: a.at.map((v, i) => lerp(v, b.at[i], t)), lean: lerp(a.lean, b.lean, t), curls: a.curls }; };
 const ease = (t) => t * t * (3 - 2 * t);
 
 // Scripts: lists of { long, pose }, played one after another.
-const goTo = (from, move, across, reach, shut) => [
-  { long: across, pose: (t) => above(from, move.from, ease(t)) },
-  { long: reach, pose: (t) => along(move, ease(t)) },
+const goTo = (move, reach, shut, start = HIGH) => [
+  { long: reach, pose: (t) => along(move, lerp(start, 1, ease(t))) },
   { long: shut, pose: (t) => along(move, 1 + ease(t)) },
 ];
+const goOver = (last, move, long) => [{ long, pose: (t) => across(last, move, ease(t)) }];
 const goBack = (move, open, lift) => [
   { long: open, pose: (t) => along(move, 2 - t) },
-  { long: lift, pose: (t) => along(move, 1 - ease(t)) },
+  { long: lift, pose: (t) => along(move, lerp(1, HIGH, ease(t))) },
 ];
 const stay = (move, long) => [{ long, pose: () => along(move, 2) }];
 
 let ready = false, study, taps = 0;
-function show(from) {
-  learner.pair().forEach(({ move }, i) => keys[i].script.push(...goTo(from?.[i].from ?? move.from, move, from === undefined ? 0.01 : 0.12, 0.34, 0.26)));
+function show(last) {
+  learner.pair().forEach(({ move }, i) => keys[i].script.push(...(last === undefined ? goTo(move, 0.7, 0.3, 0) : [...goOver(last[i], move, 0.12), ...goTo(move, 0.34, 0.26)])));
 }
 show();
 
@@ -508,7 +512,7 @@ function learn() {
   const beat = PRACTICE[study.round++];
   keys.forEach((key, i) => {
     const move = tries[Math.floor(Math.random() * tries.length)].move;
-    key.script.push(...goTo(study.last[i].from, move, beat * 0.2, beat * 0.35, beat * 0.2), ...goBack(move, beat * 0.1, beat * 0.25));
+    key.script.push(...goOver(study.last[i], move, beat * 0.2), ...goTo(move, beat * 0.35, beat * 0.2), ...goBack(move, beat * 0.1, beat * 0.25));
     study.last[i] = move;
   });
 }
