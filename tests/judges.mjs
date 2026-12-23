@@ -1,8 +1,6 @@
-// Plays the game's own learner by machine, with judges who see what the page draws.
-import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+// People to teach the hand, by machine: each sees what the page draws, and minds different things about it.
 import { BALL, handParts, lerp } from "../game/hand.js";
 import { LIGHT, camera, project } from "../game/camera.js";
-import { liftsBall } from "../game/lift.js";
 import { newLearner } from "../game/learn.js";
 
 export function random(seed) {
@@ -54,47 +52,17 @@ export const JUDGES = {
   front: (rand) => (h) => picture(look(h, FRONT)),
   shadow: (rand) => (h) => { const l = look(h, FRONT); return picture(l) - 2 * l.shadow; },
   side: (rand) => { const turn = rand() < 0.4; return (h) => picture(look(h, FRONT)) + (turn ? picture(look(h, SIDE)) : 0); },
-  // Fooled for eight taps, then looks from the side.
-  late: (rand, t) => (h) => picture(look(h, FRONT)) + (t >= 8 ? picture(look(h, SIDE)) : 0),
-  lateShadow: (rand, t) => (h) => { const l = look(h, FRONT); return picture(l) - (t >= 8 ? 2 * l.shadow : 0); },
   random: (rand) => () => 0,
 };
 const NOISE = 0.15, LAPSE = 0.05;
 
-export function play(kind, seed, taps) {
-  const rand = random(seed), learner = newLearner(rand), log = [];
-  const judged = ({ move }) => { const { hand } = move; const l = look(hand, FRONT); return { hand, right: looksRight(l), held: liftsBall(move) }; };
-  for (let t = 0; ; t++) {
-    log.push({ shown: learner.pair().map(judged), skill: [learner.hand(), learner.hand()].map(judged) });
-    if (t === taps) return log;
+// Teaches a new hand with so many taps, as that kind of judge would, and gives back what it learned.
+export function teach(kind, seed, taps) {
+  const rand = random(seed), learner = newLearner(rand);
+  for (let t = 0; t < taps; t++) {
     const [a, b] = learner.pair().map((r) => r.move.hand).map(JUDGES[kind](rand, t));
     const side = (rand() < LAPSE ? rand() < 0.5 : rand() < 1 / (1 + Math.exp((b - a) / NOISE))) ? 0 : 1;
     for (const _ of learner.choose(side));
   }
-}
-
-if (process.argv[1].endsWith("judges.mjs") && isMainThread) {
-  const games = Number(process.argv[2] ?? 100), taps = Number(process.argv[3] ?? 25), kinds = process.argv[4]?.split(",") ?? Object.keys(JUDGES), WORKERS = Number(process.env.WORKERS ?? 2);
-  const pc = (x) => `${Math.round(100 * x)}%`.padStart(4), start = Date.now(), logs = Object.fromEntries(kinds.map((k) => [k, []]));
-  await Promise.all(Array.from({ length: WORKERS }, (_, w) => new Promise((done, fail) => {
-    const worker = new Worker(new URL(import.meta.url), { workerData: { kinds, taps, seeds: Array.from({ length: games }, (_, i) => i + 1).filter((i) => i % WORKERS === w) } });
-    worker.on("message", ({ kind, log }) => logs[kind].push(log)); worker.on("error", fail); worker.on("exit", done);
-  })));
-  // Each tap is one pair shown to the judge; "ends" is what the hand then does left to itself.
-  const steps = [0, 5, 10, 15, 20, 25, 30, 40, 60].filter((t) => t <= taps);
-  console.log("judge    looks right from the front, of the hands shown at tap " + steps.map((t) => String(t).padStart(4)).join(" ") + " | right from tap | ends: lifts, looks right and lifts, looks right and doesn't, and is out by over 1.5 radii");
-  for (const kind of kinds) {
-    const share = (t, which, f) => logs[kind].reduce((sum, log) => sum + log[t][which].filter(f).length / 2, 0) / games;
-    // From the first tap after which four in five of the hands shown look right.
-    const from = logs[kind].map((log) => {
-      let first = Infinity;
-      for (let t = log.length - 1, seen = 0, right = 0; t >= 0; t--) { seen += 2; right += log[t].shown.filter((h) => h.right).length; if (right / seen >= 0.8) first = t; }
-      return first;
-    }).sort((a, b) => a - b);
-    console.log(kind.padEnd(66), steps.map((t) => pc(share(t, "shown", (h) => h.right))).join(" "), "|", [0.25, 0.5, 0.75].map((q) => String(from[Math.floor(games * q)]).replace("Infinity", "never")).join(" "),
-      "|", [(h) => h.held, (h) => h.right && h.held, (h) => h.right && !h.held, (h) => h.right && !h.held && h.hand.at[2] > 1.5].map((f) => pc(share(taps, "skill", f))).join(" "));
-  }
-  console.log(`${games} games of ${taps} taps, ${Math.round((Date.now() - start) / 1000)} s`);
-} else if (!isMainThread && workerData?.kinds !== undefined) {
-  for (const kind of workerData.kinds) for (const seed of workerData.seeds) parentPort.postMessage({ kind, log: play(kind, seed, workerData.taps) });
+  return learner;
 }

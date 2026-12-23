@@ -7,18 +7,11 @@ const SOFT = { stiff: 6000, damp: 90, cling: 3000 }, TABLE = { stiff: 9000, damp
 const HOME = 9, SLOW = 5; // The table is felt and very slightly dished, so a loose ball slows and comes home.
 
 export const isHome = ({ at, go }) => Math.hypot(...at.map((v, i) => v - BALL[i])) < 0.05 && Math.hypot(...go) < 0.15;
-// A tap near it, or on it, sends it hopping away from your finger.
-export function knock({ go }, [x, y], { r, u }) {
-  const far = Math.hypot(x, y), hit = 11 * Math.max(0, 1 - far / 5);
-  for (const i of [0, 2]) go[i] += hit * (r[i] * x + u[i] * y) / Math.max(far, 0.6);
-  go[1] += hit;
-}
 
 export const newBall = () => ({ at: [...BALL], go: [0, 0, 0], spin: [0, 0, 0], clings: new Map() });
 
 export function advance(ball, before, after, long) {
   const steps = Math.round(long / STEP), { at, go, spin, clings } = ball, push = [0, 0, 0], twist = [0, 0, 0];
-  let hard = 0;
 
   // One touch: n points into the ball, `moves` is how fast the surface is going there.
   function touch(key, sink, n, moves, { stiff, damp, cling }) {
@@ -60,10 +53,8 @@ export function advance(ball, before, after, long) {
       touch(k, 1 + q.ra + (q.rb - q.ra) * t - far, n, moves, SOFT);
     }
     n[0] = 0; n[1] = 1; n[2] = 0; moves.fill(0);
-    if (at[1] < 1) hard = Math.max(hard, -go[1]);
     touch("table", 1 - at[1], n, moves, TABLE);
     if (at[1] < 1.02) { push[0] -= HOME * at[0] + SLOW * go[0]; push[2] -= HOME * at[2] + SLOW * go[2]; }
     for (let i = 0; i < 3; i++) { go[i] += push[i] * STEP; at[i] += go[i] * STEP; spin[i] += twist[i] * 2.5 * STEP; }
   }
-  return hard;
 }
