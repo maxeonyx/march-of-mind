@@ -1,0 +1,17 @@
+// Seeing.
+
+// The view turns about a point on the line from your seat to the ball, in the middle of the arm's reach, and draws back as it goes, so a hand anywhere in reach stays in the picture.
+export const DISTANCE = 22;
+const PITCH = 16 * Math.PI / 180, NEARER = 2, DRAW_BACK = 7, PIVOT = [0, 1.5 + NEARER * Math.sin(PITCH), NEARER * Math.cos(PITCH)];
+export function camera(turn, tip = 0) {
+  const p = PITCH + tip, f = [-Math.sin(turn) * Math.cos(p), -Math.sin(p), -Math.cos(turn) * Math.cos(p)];
+  const r = [Math.cos(turn), 0, -Math.sin(turn)];
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const away = DISTANCE - NEARER + DRAW_BACK * Math.sin(turn) ** 2;
+  return { eye: PIVOT.map((v, i) => v - f[i] * away), f, r, u };
+}
+export function project({ eye, f, r, u }, p) {
+  const d = p.map((v, i) => v - eye[i]), dot = (a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2], depth = dot(f);
+  return { x: dot(r) * DISTANCE / depth, y: dot(u) * DISTANCE / depth, depth, scale: DISTANCE / depth };
+}
+export const LIGHT = [0.12, 1, -0.1];

@@ -1,16 +1,9 @@
-// Plays hand.html's own learner by machine, with judges who see what the page draws.
-import { readFileSync } from "node:fs";
+// Plays the game's own learner by machine, with judges who see what the page draws.
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-const html = readFileSync(new URL("hand.html", import.meta.url), "utf8");
-// SET="old text => new text" plays the page with that one thing changed.
-let source = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-if (process.env.SET !== undefined) {
-  const [old, now] = process.env.SET.split(" => ");
-  if (source.split(old).length !== 2) throw new Error(`the page has ${source.split(old).length - 1} of: ${old}`);
-  source = source.replace(old, now);
-}
-export const Core = new Function(source + "return Core")();
-const { BALL, LIGHT, camera, project, handParts, holds, lerp } = Core;
+import { BALL, handParts, lerp } from "../game/hand.js";
+import { LIGHT, camera, project } from "../game/camera.js";
+import { liftsBall } from "../game/lift.js";
+import { newLearner } from "../game/learn.js";
 
 export function random(seed) {
   let a = seed * 2654435761 >>> 0;
@@ -61,17 +54,20 @@ export const JUDGES = {
   front: (rand) => (h) => picture(look(h, FRONT)),
   shadow: (rand) => (h) => { const l = look(h, FRONT); return picture(l) - 2 * l.shadow; },
   side: (rand) => { const turn = rand() < 0.4; return (h) => picture(look(h, FRONT)) + (turn ? picture(look(h, SIDE)) : 0); },
+  // Fooled for ten taps, then looks from the side.
+  late: (rand, t) => (h) => picture(look(h, FRONT)) + (t >= 10 ? picture(look(h, SIDE)) : 0),
+  lateShadow: (rand, t) => (h) => { const l = look(h, FRONT); return picture(l) - (t >= 10 ? 2 * l.shadow : 0); },
   random: (rand) => () => 0,
 };
 const NOISE = 0.15, LAPSE = 0.05;
 
 export function play(kind, seed, taps) {
-  const rand = random(seed), learner = Core.newLearner(rand), log = [];
-  const judged = ({ move: { hand } }) => { const l = look(hand, FRONT); return { hand, right: looksRight(l), held: holds(hand) }; };
+  const rand = random(seed), learner = newLearner(rand), log = [];
+  const judged = ({ move }) => { const { hand } = move; const l = look(hand, FRONT); return { hand, right: looksRight(l), held: liftsBall(move) }; };
   for (let t = 0; ; t++) {
     log.push({ shown: learner.pair().map(judged), skill: [learner.hand(), learner.hand()].map(judged) });
     if (t === taps) return log;
-    const [a, b] = learner.pair().map((r) => r.move.hand).map(JUDGES[kind](rand));
+    const [a, b] = learner.pair().map((r) => r.move.hand).map(JUDGES[kind](rand, t));
     const side = (rand() < LAPSE ? rand() < 0.5 : rand() < 1 / (1 + Math.exp((b - a) / NOISE))) ? 0 : 1;
     for (const _ of learner.choose(side));
   }
@@ -86,7 +82,7 @@ if (process.argv[1].endsWith("judges.mjs") && isMainThread) {
   })));
   // Each tap is one pair shown to the judge; "ends" is what the hand then does left to itself.
   const steps = [0, 5, 10, 15, 20, 25, 30, 40, 60].filter((t) => t <= taps);
-  console.log("judge    looks right from the front, of the hands shown at tap " + steps.map((t) => String(t).padStart(4)).join(" ") + " | right from tap | ends: holds, looks right and holds, looks right and doesn't, and is out by over 1.5 radii");
+  console.log("judge    looks right from the front, of the hands shown at tap " + steps.map((t) => String(t).padStart(4)).join(" ") + " | right from tap | ends: lifts, looks right and lifts, looks right and doesn't, and is out by over 1.5 radii");
   for (const kind of kinds) {
     const share = (t, which, f) => logs[kind].reduce((sum, log) => sum + log[t][which].filter(f).length / 2, 0) / games;
     // From the first tap after which four in five of the hands shown look right.
