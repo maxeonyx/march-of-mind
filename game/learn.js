@@ -94,9 +94,6 @@ export function newLearner(rand, saved) {
     // How much the jury is split over the most telling question it could think of.
     doubt: () => doubt,
     favourite: () => favourites()[0],
-    // Its best, to come alone on that side, with another behind it in case you want a choice.
-    alone(side) { pair = ask(favourites().slice(0, 1)); if (side === 1) pair.reverse(); },
-    again() { pair = ask(favourites()); },
     hand: () => pick(crowd, rand),
     // Learns from one tap, a slice at a time so a page can draw in between. A slice of practice hands over the reaches it tried.
     *choose(side) {

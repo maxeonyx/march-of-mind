@@ -30,15 +30,16 @@ const PRACTICE = [0.2, 0.17, 0.15, 0.13, 0.12];
 // ---- What happens when.
 
 // It comes alone once the jury has little left to ask you, or you've been asked enough. All of them come after its second lift at the latest; once you've seen them, not until it has the ball.
-const SURE = 0.1, SOONEST = [7, 3], LATEST = [9, 5], LIFTS = 2, TOLD = 4;
-const FIRST = 0.7, WAIT = 11, ASK = 1.8, GRIP = 0.15, LOOK = 1.1; // Seconds.
+const SURE = 0.1, SOONEST = [7, 3], LATEST = [9, 4], LIFTS = 2, TOLD = 4;
+const FIRST = 0.7, SHUT = 0.26, ASK = 1.8, GRIP = 0.15, LOOK = 1.1; // Seconds.
+const AIR = 1.4, SLOW = 1.2; // Your thumb comes from the dots: the balls lie there alone for this long, and a press counts only once it has paused for this long.
 const ROUND = 1.25, TURNED = 3.4; // How far the view goes round to show you a lift, and for how long.
 
 export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left = 1 }, toField) {
   const learner = known ?? newLearner(Math.random, learned), again = known !== undefined;
   globalThis.march = { learner }; // To watch it think, from the console.
   const seats = keys.map(() => ({ script: [], since: 0, last: undefined }));
-  let mode = "coming", study, since = 0, asked = 0, only, waited = 0, grip = 0, gripping = false, lifter, field;
+  let mode = "coming", study, since = 0, asked = 0, only, grip = 0, gripping = false, lifter, field;
   keys.forEach((key, i) => { key.wants = 1; key.button.ariaLabel = ["The first hand", "The second hand"][i]; });
   if (!again) { say("2017", taps < TOLD ? "Tap the better one." : ""); setDate(left); }
 
@@ -46,12 +47,13 @@ export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left 
   function showPair() {
     learner.pair().forEach(({ move }, i) => {
       const { last } = seats[i];
-      then(seats[i], ...(last === undefined ? [comeDown(move, FIRST, 0)] : [goOver(last, move, 0.12), comeDown(move, 0.34)]), close(move, 0.26));
+      then(seats[i], ...(last === undefined ? [comeDown(move, FIRST, 0)] : [goOver(last, move, 0.12), comeDown(move, 0.34)]), close(move, SHUT));
       seats[i].last = move;
     });
     mode = "coming";
   }
-  showPair(); hush(FIRST + LOOK);
+  if (!again) seats.forEach((seat) => then(seat, { long: AIR, pose: () => undefined }));
+  showPair(); hush((again ? 0 : AIR) + FIRST + SHUT + LOOK, again ? undefined : SLOW);
 
   function choose(side) {
     taps++; since++;
@@ -76,31 +78,20 @@ export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left 
     }
   }
 
-  // It comes alone, open round the ball, and waits. Your thumb is its grip: down closes it, up sends it off. Leave it, and another comes to choose from.
+  // It comes alone, open round the ball, and waits. Your thumb is its grip: down closes it, up sends it off. It waits for as long as you take.
   function comeAlone() {
-    learner.alone(only);
-    const seat = seats[only], { move } = learner.pair()[only];
+    const seat = seats[only], { move } = learner.favourite();
     then(seat, goOver(seat.last, move, 0.16), comeDown(move, 0.6));
     seat.last = move; seats[1 - only].script = [];
-    mode = "alone"; since = 0; waited = 0; asked = 0; grip = 0; gripping = false;
+    mode = "alone"; since = 0; asked = 0; grip = 0; gripping = false;
     lifter = newLifter(move);
     field = newField(learner, lifter, Math.random);
     hush(LOOK);
   }
-  function company() {
-    const other = seats[1 - only];
-    keys[1 - only].wants = 1;
-    then(seats[only], close(seats[only].last, 0.26));
-    other.last = undefined; other.script = [];
-    const { move } = learner.pair()[1 - only];
-    then(other, comeDown(move, 0.9, 0), close(move, 0.26)); other.last = move;
-    mode = "coming"; hush(0.9 + LOOK);
-  }
   function after() {
     if (lifter.path.up || (++lifts >= LIFTS && !again)) { toField(keys[only], learner, field); return; }
-    learner.again();
     keys[1 - only].wants = 1; seats[1 - only].last = undefined;
-    showPair(); hush(FIRST + LOOK);
+    showPair(); hush(FIRST + SHUT + LOOK);
   }
 
   // Alone: up, while the view goes round to see what it has; back down as the view comes back; and open.
@@ -139,10 +130,7 @@ export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left 
       });
       if (mode === "coming" && seats.every((s) => s.there)) mode = "ready";
       if (mode === "alone" && seats[only].there) {
-        if (!gripping && !looking()) {
-          if ((asked += dt) > ASK) { asked = 0; nudge(keys[only]); }
-          if (lifts > 0 && (waited += dt) > WAIT) company();
-        }
+        if (!gripping && !looking() && (asked += dt) > ASK) { asked = 0; nudge(keys[only]); }
       }
       if (field !== undefined) field.think(4);
       return mode !== "ready";

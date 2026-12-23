@@ -34,13 +34,25 @@ play("a dot is what you say it is, one dot is not enough, and then the hands wai
   for (let i = 0; i < 14; i++) { await dot(1 + i % 6, 1 + 4 * Math.floor(i / 6) % 7); await page.wait(350); }
   await page.until("two hands", async () => (await page.see()).keys.length === 2, 40);
   assert.equal((await page.see()).words, "Tap the better one.");
-  // A tap meant for the dots says nothing about the hands.
-  await page.wait(1050);
+  // Taps meant for the dots say nothing about the hands, for as long as they keep coming.
+  for (let i = 0; i < 4; i++) { await press(page); await page.wait(900); }
   const first = await page.picture();
-  await press(page); await page.wait(1500);
+  for (let i = 0; i < 3; i++) { await press(page); await page.wait(900); }
   assert.equal(await page.picture(), first);
+  await page.wait(700);
   await press(page); await page.wait(1500);
   assert.notEqual(await page.picture(), first);
+});
+
+play("a hand that comes alone waits until it is pressed, the second time too", { taught: { taps: 9, lifts: 1, left: 0.5 } }, async (page) => {
+  const alone = async () => { await page.wait(1800); return (await page.see()).keys.length === 1; };
+  await page.wait(4500);
+  await page.until("alone", async () => { await press(page); return alone(); }, 30);
+  await page.wait(40000);
+  const { keys } = await page.see(), waiting = await page.picture(keys[0].name === "The first hand" ? 0 : 1);
+  assert.equal(keys.length, 1);
+  await press(page); await page.wait(2500);
+  assert.notEqual(await page.picture(keys[0].name === "The first hand" ? 0 : 1), waiting);
 });
 
 play("a drag turns the hands without choosing, and teaching them ends with all of them, today", { taught: { taps: 0, lifts: 0, left: 1 } }, async (page) => {

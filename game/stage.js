@@ -30,14 +30,13 @@ export function give(next) { act = next; wake(); }
 // ---- Pressing. A finger that slips turns the view instead, from its first pixel.
 
 const PER_PIXEL = 0.0075, SLIP = 8, TIP = [-0.2, 1.15];
-let finger, seen = 0, quiet = 0;
+let finger, seen = 0, quiet = 0, pause;
 // After a change of scene, a press only moves the key, until there's been time to look and your thumb has paused.
-const PAUSE = 0.6;
-export function hush(long) { quiet = long; for (const key of keys) key.heard = false; }
+export function hush(long, thumb = 0.6) { quiet = long; pause = thumb; for (const key of keys) key.heard = false; }
 function press(key, lean, byKey = false) {
   play("down"); wake();
   key.held = true; key.lean = lean; key.byKey = byKey; key.heard = quiet <= 0;
-  if (key.heard) act.down(key, lean); else quiet = Math.max(quiet, PAUSE);
+  if (key.heard) act.down(key, lean); else quiet = Math.max(quiet, pause);
 }
 function release(key) {
   key.held = false;
