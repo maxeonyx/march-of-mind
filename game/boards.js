@@ -110,7 +110,7 @@ export function boards(say, from, done) {
   };
 
   let owed = 0, pace = 1;
-  function melt() { machine = soft = newNet(rand); rise = 1.2; move(); }
+  function melt(decay) { machine = soft = newNet(rand, decay); rise = 1.2; move(); }
   const curled = (when, pattern, steps, rate, atOnce, words) => ({ year: when, words,
     begin() { bring(pattern(rand)); owed = 0; presses = 0; pace = Math.max(1, Math.ceil(steps / 14)); if (soft === undefined) melt(); if (steps === Infinity) { owed = 400; pace = 6; } },
     down() { glow(() => true); if (atOnce) owed += steps; },
@@ -130,18 +130,18 @@ export function boards(say, from, done) {
   // ---- The labelling years. You say what a dot is, and the board agrees, whatever you say.
 
   const FEWEST = 10, UNTOLD = { wants: -0.28, share: 0.3 }; // Where it leaves the dots you've said nothing about: just under.
-  let told = [], idle = 0, cursor, settling = 0;
+  let told = [], said = 0, idle = 0, cursor, settling = 0;
   function pointed(lean) {
     const [wide, tall] = span(main.canvas.width, main.canvas.height), cam = camera(turn.x, tip.x, 0), x = lean[0] * 2 * wide, y = -lean[1] * 2 * tall;
     const from = ([px, py]) => { const p = [px * HALF, heightAt([px, py]), py * HALF].map((v, i) => v - cam.eye[i]), on = (a) => a[0] * p[0] + a[1] * p[1] + a[2] * p[2], k = DISTANCE / on(cam.f); return Math.hypot(on(cam.r) * k - x, on(cam.u) * k - y); };
     return dots.reduce((a, b) => (from(b.at) < from(a.at) ? b : a));
   }
   const labels = { year: 2009, words: "People label millions of pictures by hand. Tap a dot to say what it is.",
-    begin() { melt(); told = []; idle = 0; settling = 60; bring(patterns.unknown(rand)); },
+    begin() { melt(0.3); told = []; said = 0; idle = 0; settling = 60; bring(patterns.unknown(rand)); },
     down(lean) { chosen = main.byKey ? cursor ?? dots[27] : pointed(lean); glow((d) => d === chosen); },
     up() {
       if (chosen === undefined) return;
-      glow(() => false); idle = 0;
+      glow(() => false); idle = 0; said++;
       chosen.wants = chosen.wants === 1 ? -1 : 1;
       if (!told.includes(chosen)) told.push(chosen);
       due = Math.min(2016, 2009 + Math.floor(told.length / 2)); if (told.length > 2) tell(year, "");
@@ -156,7 +156,7 @@ export function boards(say, from, done) {
     frame(dt) {
       const busy = settling > 0 || told.some(({ at, wants }) => machine.out(at) * wants < 0.35);
       if (busy) { for (let i = 0; i < 2; i++) machine.learn(dots.map((d) => (told.includes(d) ? d : { at: d.at, ...UNTOLD })), 0.012); settling -= 2; move(); }
-      if (told.length > 0 && !main.held && !looking() && (idle += dt) > (told.length < FEWEST ? 9 : 3.2)) next();
+      if (told.length > 0 && !main.held && !looking() && (idle += dt) > (told.length < FEWEST ? 9 : Math.min(3.2, Math.max(0.5, 5 - 0.15 * said)))) next();
       return busy || told.length > 0;
     } };
 

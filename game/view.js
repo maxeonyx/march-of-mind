@@ -5,7 +5,7 @@ import { DISTANCE, LIGHT, camera, span } from "./camera.js";
 export const FLOATS = 12; // Numbers to a solid.
 const SHADOW = 1280;
 export const FINE = 41; // Points along each side of the board.
-const ROOM = [0.91, 0.888, 0.853], TABLE = [0.66, 0.63, 0.58, 0], PAPER = [0.76, 0.745, 0.71, 0];
+const ROOM = [0.91, 0.886, 0.851], TABLE = [0.66, 0.63, 0.58, 0], PAPER = [0.76, 0.745, 0.71, 0];
 const light = (() => {
   const n = Math.hypot(...LIGHT), f = LIGHT.map((v) => -v / n), m = Math.hypot(f[1], f[0]), r = [-f[1] / m, f[0] / m, 0];
   return { f, r, u: [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]] };

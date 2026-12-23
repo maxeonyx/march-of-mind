@@ -16,8 +16,9 @@ export function newPerceptron(weights) {
 }
 
 // 1986. A soft one: two layers of units in between, and every weight corrected at once by back-propagation.
+// Decay shrinks every weight a little at each step, which keeps the board from creasing.
 const HIDDEN = 24, REACH = 2.5;
-export function newNet(rand) {
+export function newNet(rand, decay = 0) {
   const H = HIDDEN, count = 3 * H + (H + 1) * H + H + 1, w = new Float64Array(count), g = new Float64Array(count), m = new Float64Array(count), v = new Float64Array(count);
   const B = 3 * H, C = B + (H + 1) * H, a = new Float64Array(H), b = new Float64Array(H), da = new Float64Array(H);
   const bell = () => rand() + rand() + rand() + rand() - 2;
@@ -60,7 +61,7 @@ export function newNet(rand) {
       const mm = 1 - 0.9 ** steps, vv = 1 - 0.99 ** steps;
       for (let i = 0; i < count; i++) {
         m[i] = 0.9 * m[i] + 0.1 * g[i]; v[i] = 0.99 * v[i] + 0.01 * g[i] * g[i];
-        w[i] -= rate * (m[i] / mm) / (Math.sqrt(v[i] / vv) + 1e-8);
+        w[i] -= rate * ((m[i] / mm) / (Math.sqrt(v[i] / vv) + 1e-8) + decay * w[i]);
       }
       return error / dots.length;
     },
