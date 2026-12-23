@@ -240,12 +240,14 @@ const Core = (() => {
 
   // ---- Seeing.
 
-  const PITCH = 16 * D, DISTANCE = 22, LOOK = [0, 1.5, 0];
+  // The view turns about a point on the line from your seat to the ball, in the middle of the arm's reach, and draws back as it goes, so a hand anywhere in reach stays in the picture.
+  const PITCH = 16 * D, DISTANCE = 22, NEARER = 2, DRAW_BACK = 7, PIVOT = [0, 1.5 + NEARER * Math.sin(PITCH), NEARER * Math.cos(PITCH)];
   function camera(turn, tip = 0) {
     const p = PITCH + tip, f = [-Math.sin(turn) * Math.cos(p), -Math.sin(p), -Math.cos(turn) * Math.cos(p)];
     const r = [Math.cos(turn), 0, -Math.sin(turn)];
     const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-    return { eye: LOOK.map((v, i) => v - f[i] * DISTANCE), f, r, u };
+    const away = DISTANCE - NEARER + DRAW_BACK * Math.sin(turn) ** 2;
+    return { eye: PIVOT.map((v, i) => v - f[i] * away), f, r, u };
   }
   function project({ eye, f, r, u }, p) {
     const d = p.map((v, i) => v - eye[i]), dot = (a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2], depth = dot(f);
@@ -360,9 +362,9 @@ const View = (() => {
     const caster = build(`${PLACE} void main() { vec3 p, n; place(p, n); gl_Position = vec4(sun(p), 1); }`, `#version 300 es
       precision highp float; void main() {}`);
     const seen = `uniform vec3 eye, camR, camU, camF; uniform vec2 half_; out vec3 p, n, s; out vec4 colour;
-      void show() { vec3 d = p - eye; float z = dot(d, camF); s = sun(p + n * .03); gl_Position = vec4(dot(d, camR) * ${DISTANCE.toFixed(1)} / half_.x, dot(d, camU) * ${DISTANCE.toFixed(1)} / half_.y, (z * 84. - 640.) / 76., z); }`;
+      void show() { vec3 d = p - eye; float z = dot(d, camF); s = sun(p + n * .03); gl_Position = vec4(dot(d, camR) * ${DISTANCE.toFixed(1)} / half_.x, dot(d, camU) * ${DISTANCE.toFixed(1)} / half_.y, (z * 404. - 3200.) / 396., z); }`;
     const solid = build(`${PLACE} ${seen} void main() { place(p, n); colour = ink; show(); }`, SHADE);
-    const table = build(`${PLACE} ${seen} void main() { p = vec3(point.x, 0, point.z) * 60.; n = vec3(0, 1, 0); colour = vec4(${TABLE.join(",")}); show(); }`, SHADE);
+    const table = build(`${PLACE} ${seen} void main() { p = vec3(point.x, 0, point.z) * 300.; n = vec3(0, 1, 0); colour = vec4(${TABLE.join(",")}); show(); }`, SHADE);
 
     const { points, index } = capsule();
     const buffer = (target, data, use) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, use); return b; };
@@ -387,7 +389,7 @@ const View = (() => {
       return s;
     });
     for (const unit of [0, 1]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, depth); gl.bindSampler(unit, unit === 0 ? compared : plain); }
-    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.DEPTH_TEST); gl.clearColor(0.84, 0.81, 0.77, 1);
 
     return function draw(hand, turn, tip) {
       const wide = canvas.width, tall = canvas.height, across = 3.75 * Math.max(1, wide / tall), cam = camera(turn, tip);
