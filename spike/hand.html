@@ -139,7 +139,7 @@ const Core = (() => {
   // ---- Learning.
 
   // Where the arm can put the hand: it stands on your side of the table, so it reaches short of the ball further than past it.
-  const RANGE = { x: [-1.4, 1.4], y: [0.9, 2.7], z: [-1.2, 4], lean: [-0.35, 0.35], curl: [0.3, 0.9] };
+  const RANGE = { x: [-1.4, 1.4], y: [0.9, 2.7], z: [-1.2, 5.5], lean: [-0.35, 0.35], curl: [0.3, 0.9] };
   const KEYS = Object.keys(RANGE);
   const normal = (rand) => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
   const pick = (list, rand) => list[Math.floor(rand() * list.length)];
