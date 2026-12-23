@@ -54,9 +54,9 @@ export const JUDGES = {
   front: (rand) => (h) => picture(look(h, FRONT)),
   shadow: (rand) => (h) => { const l = look(h, FRONT); return picture(l) - 2 * l.shadow; },
   side: (rand) => { const turn = rand() < 0.4; return (h) => picture(look(h, FRONT)) + (turn ? picture(look(h, SIDE)) : 0); },
-  // Fooled for ten taps, then looks from the side.
-  late: (rand, t) => (h) => picture(look(h, FRONT)) + (t >= 10 ? picture(look(h, SIDE)) : 0),
-  lateShadow: (rand, t) => (h) => { const l = look(h, FRONT); return picture(l) - (t >= 10 ? 2 * l.shadow : 0); },
+  // Fooled for eight taps, then looks from the side.
+  late: (rand, t) => (h) => picture(look(h, FRONT)) + (t >= 8 ? picture(look(h, SIDE)) : 0),
+  lateShadow: (rand, t) => (h) => { const l = look(h, FRONT); return picture(l) - (t >= 8 ? 2 * l.shadow : 0); },
   random: (rand) => () => 0,
 };
 const NOISE = 0.15, LAPSE = 0.05;

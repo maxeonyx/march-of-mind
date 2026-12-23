@@ -30,19 +30,22 @@ export function give(next) { act = next; wake(); }
 // ---- Pressing. A finger that slips turns the view instead, from its first pixel.
 
 const PER_PIXEL = 0.0075, SLIP = 8, TIP = [-0.2, 1.15];
-let finger, seen = 0;
+let finger, seen = 0, quiet = 0;
+// After a change of scene, a press only moves the key, until there's been time to look and your thumb has paused.
+const PAUSE = 0.6;
+export function hush(long) { quiet = long; for (const key of keys) key.heard = false; }
 function press(key, lean, byKey = false) {
   play("down"); wake();
-  key.held = true; key.lean = lean; key.byKey = byKey;
-  act.down(key, lean);
+  key.held = true; key.lean = lean; key.byKey = byKey; key.heard = quiet <= 0;
+  if (key.heard) act.down(key, lean); else quiet = Math.max(quiet, PAUSE);
 }
 function release(key) {
   key.held = false;
   key.press.speed = Math.max(key.press.speed, still.matches ? 0 : 14);
   play("up"); navigator.vibrate?.(9); wake();
-  act.up(key);
+  if (key.heard) act.up(key);
 }
-function slip(key) { key.held = false; act.slip(key); }
+function slip(key) { key.held = false; if (key.heard) act.slip(key); }
 // A press that nobody makes: the key goes down on its own, and comes up so many seconds later.
 export function tap(key, long) { press(key, [0, 0]); key.left = long; }
 // Asks for your thumb: the key goes half way down by itself, slowly, and comes back.
@@ -102,7 +105,7 @@ addEventListener("blur", () => { arrows.clear(); for (const key of keys) if (key
 const LINGER = 1.6;
 let swung;
 // Turns the view once on its own, slowly, and back. A finger can catch it on the way.
-export function swing(to) { if (!still.matches) { swung = { to, left: 2.6 }; wake(); } }
+export function swing(to, left = 2.6) { swung = { to, left }; if (still.matches) turn.x = to; wake(); }
 export const settle = () => { seen = 0; };
 export const looking = () => finger !== undefined || arrows.size > 0 || seen > 0 || swung !== undefined;
 function look(dt) {
@@ -138,7 +141,8 @@ function frame(now) {
   if (view.lost) { running = false; return; }
   const dt = Math.min(0.05, Math.max(0, (now - before) / 1000));
   before = now;
-  let moving = look(dt);
+  let moving = look(dt) || quiet > 0;
+  quiet -= dt;
   for (const key of keys) {
     if (key.left > 0 && (key.left -= dt) <= 0 && key.held && finger?.key !== key) release(key);
     const { press, room, cap, button, lean: [lx, ly] } = key;

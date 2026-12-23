@@ -2,7 +2,7 @@
 // There is one WebGL canvas, out of sight, and each picture is copied from it to where it is shown, so two keys cost a phone no more than one.
 import { DISTANCE, LIGHT, camera, span } from "./camera.js";
 
-export const FLOATS = 12; // Numbers to a solid.
+export const FLOATS = 15; // Numbers to a solid.
 const SHADOW = 1280;
 export const FINE = 41; // Points along each side of the board.
 const ROOM = [0.91, 0.886, 0.851], TABLE = [0.66, 0.63, 0.58, 0], PAPER = [0.76, 0.745, 0.71, 0];
@@ -13,7 +13,10 @@ const light = (() => {
 
 // ---- Things, as numbers: { solids, coarse, ball, floorAt, seat, sun, fade, board, water, cold }. All but the solids can be left out. Coarse ones are solids too far off to need smooth edges.
 
-export const add = (solids, a, ra, b, rb, ink) => solids.push(...a, ra, ...b, rb, ...ink);
+// A solid can have a dark band at either end, each so far along from its end's middle, and can dissolve by so much on the way from a to b.
+const NONE = -9, WHOLE = [NONE, NONE, 0];
+export const JOINT = [0.12, 0.125, 0.14, 0.6];
+export const add = (solids, a, ra, b, rb, ink, [from = NONE, to = NONE, gone = 0] = WHOLE) => solids.push(...a, ra, ...b, rb, ...ink, from, to, gone);
 export const dot = (solids, at, r, ink) => add(solids, at, r, at, r, ink);
 const HAND_AND_BALL = { at: [0, 1, 2.5], reach: 10.5 };
 
@@ -26,18 +29,20 @@ const HEAD = `#version 300 es
 // Each of these puts one kind of thing in the scene.
 const SOLID = `
   layout(location=0) in vec4 point; // xyz on a unit ball, w which end
-  layout(location=1) in vec4 a; layout(location=2) in vec4 b; layout(location=3) in vec4 ink;
+  layout(location=1) in vec4 a; layout(location=2) in vec4 b; layout(location=3) in vec4 ink; layout(location=4) in vec3 marks;
+  out vec2 along; flat out vec3 bands;
   void place(out vec3 p, out vec3 n, out vec4 c) {
     vec3 d = b.xyz - a.xyz; float len = length(d);
     vec3 y = len > 1e-4 ? d / len : vec3(0, 1, 0);
     vec3 x = normalize(abs(y.x) < .8 ? cross(y, vec3(1, 0, 0)) : cross(y, vec3(0, 0, 1))), z = cross(x, y);
     n = x * point.x + y * point.y + z * point.z;
     p = mix(a.xyz, b.xyz, point.w) + n * mix(a.w, b.w, point.w);
-    c = ink;
+    c = ink; along = vec2(len * point.w + point.y * mix(a.w, b.w, point.w), len); bands = marks;
   }`;
 const PLAIN = `
   layout(location=0) in vec3 at; layout(location=1) in vec3 faces; uniform vec4 plainInk;
-  void place(out vec3 p, out vec3 n, out vec4 c) { p = at; n = faces; c = plainInk; }`;
+  out vec2 along; flat out vec3 bands;
+  void place(out vec3 p, out vec3 n, out vec4 c) { p = at; n = faces; c = plainInk; along = vec2(0); bands = vec3(${WHOLE}); }`;
 const LOOK = `
   uniform vec3 eye, camR, camU, camF; uniform vec2 span; out vec3 p, n, s; out vec4 colour;
   void main() { place(p, n, colour); vec3 d = p - eye; float z = dot(d, camF); s = sun(p + n * .05); gl_Position = vec4(dot(d, camR) * ${DISTANCE.toFixed(1)} / span.x, dot(d, camU) * ${DISTANCE.toFixed(1)} / span.y, (z * 404. - 3200.) / 396., z); }`;
@@ -54,7 +59,7 @@ const WATER = `
 const SHADE = `${HEAD.replace("uniform vec3 sunR", "precision highp sampler2DShadow; uniform vec3 sunR")}
   ${WATER}
   uniform sampler2DShadow dark; uniform sampler2D far; uniform vec4 ball; uniform vec2 fade; uniform float isFloor, cold;
-  in vec3 p, n, s; in vec4 colour; out vec4 paint;
+  in vec3 p, n, s; in vec4 colour; in vec2 along; flat in vec3 bands; out vec4 paint;
   // The higher the thing that blocks the light, the softer its shadow.
   float lit(vec3 q, float turn) {
     vec2 at = q.xy * .5 + .5; float here = q.z * .5 + .5 - .0016, gap = 0., hits = 0.;
@@ -72,9 +77,11 @@ const SHADE = `${HEAD.replace("uniform vec3 sunR", "precision highp sampler2DSha
     return sum / 24.;
   }
   void main() {
-    vec3 N = normalize(n), L = -sunF, V = normalize(eye - p);
+    float grain = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584)))), turn = 6.283 * grain, fine = fwidth(along.x);
+    if (bands.z * smoothstep(0., 1., along.x / along.y) > grain) discard;
     bool sheet = colour.a == 0.; // The table or the board.
-    float turn = 6.283 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))));
+    vec4 ink = mix(colour, vec4(${JOINT}), max(1. - smoothstep(-fine, fine, along.x - bands.x), smoothstep(-fine, fine, along.x - along.y + bands.y)));
+    vec3 N = normalize(n), L = -sunF, V = normalize(eye - p);
     // Right where the ball stands, the shadow map is too coarse to see that no light gets under it.
     float contact = sheet ? smoothstep(.1, .4, (length(p.xz - ball.xz) + max(ball.y - ball.w, 0.) * 4.) / ball.w) : 1.;
     float sunlit = contact * lit(s, turn) * smoothstep(0., .25, dot(N, L)) * max(dot(N, L), 0.);
@@ -83,9 +90,9 @@ const SHADE = `${HEAD.replace("uniform vec3 sunR", "precision highp sampler2DSha
     float shut = sheet || d > 1.02 ? clamp(dot(N, toBall / d), 0., 1.) / (d * d) : 0.;
     if (isFloor < .5) sky *= mix(.75, 1., smoothstep(0., 1.6, p.y + 20. * water.z));
     vec3 light = sky * (1. - .85 * shut) + vec3(.62, .58, .52) * sunlit;
-    float shine = pow(max(dot(N, normalize(L + V)), 0.), 40.) * colour.a * sunlit;
-    float rim = pow(1. - max(dot(N, V), 0.), 3.) * .12 * colour.a;
-    vec3 c = colour.rgb * light + shine * .35 + rim;
+    float shine = pow(max(dot(N, normalize(L + V)), 0.), 40.) * ink.a * sunlit;
+    float rim = pow(1. - max(dot(N, V), 0.), 3.) * .12 * ink.a;
+    vec3 c = ink.rgb * light + shine * .35 + rim;
     if (water.z > 0.) {
       c = mix(c, vec3(.105, .20, .235), (1. - exp(-1. * under(p))) * water.z);
       // Where the board comes through the surface, a bright line.
@@ -221,7 +228,7 @@ function ready(gl) {
     const made = shape(points, index);
     attribute(0, 4, 4, 0);
     const parts = buffer(gl.ARRAY_BUFFER, 48, gl.DYNAMIC_DRAW);
-    for (const i of [0, 1, 2]) { attribute(1 + i, 4, FLOATS, 4 * i); gl.vertexAttribDivisor(1 + i, 1); }
+    for (const [i, size] of [4, 4, 4, 3].entries()) { attribute(1 + i, size, FLOATS, 4 * i); gl.vertexAttribDivisor(1 + i, 1); }
     return { ...made, parts };
   }
   const solid = many(capsule(28, 9)), coarse = many(capsule(10, 3)), board = plain(sheet, gl.DYNAMIC_DRAW), block = plain(cube()), floor = plain({ points: ground(0), index: [0, 1, 2, 2, 1, 3] }, gl.DYNAMIC_DRAW);

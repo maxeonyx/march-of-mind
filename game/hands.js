@@ -1,14 +1,11 @@
 // Teaching: two hands reach for a ball, you press the better one, and the hand practises on what you've said. Now and then one comes alone, and lifts when you let go.
-import { lerp } from "./hand.js";
+import { BALL, lerp } from "./hand.js";
 import { ORANGE, addHand } from "./paint.js";
 import { newField } from "./field.js";
-import { BEAT, LEAVE, LIFT_LONG, SHOWN, along, carry, closing, ease, leaving, lifting, solid, squeeze } from "./lift.js";
-import { knock, newBall, isHome } from "./ball.js";
+import { RAISE_LONG, along, ballOf, ease, lower, newLifter, poseOf, raise } from "./lift.js";
 import { newLearner } from "./learn.js";
-import { draw, keys, looking, nudge, settle, still, tip, turn } from "./stage.js";
-import { camera, project, span } from "./camera.js";
+import { draw, hush, keys, looking, nudge, settle, still, swing } from "./stage.js";
 import { dot } from "./view.js";
-import { play } from "./sound.js";
 import { setDate, whatIsLeft } from "./calendar.js";
 
 function picture(hand, ball) {
@@ -31,31 +28,33 @@ const PRACTICE = [0.2, 0.17, 0.15, 0.13, 0.12];
 
 // ---- What happens when.
 
-// It comes alone once the jury has little left to ask you, or you've been asked enough.
-const SURE = 0.1, SOONEST = [8, 3], LATEST = [10, 6], WAIT = 11, ASK = 1.8, GRIP = 0.15, LIFTS = 3;
+// It comes alone once the jury has little left to ask you, or you've been asked enough. After so many lifts there is nothing left to wait for.
+const SURE = 0.1, SOONEST = [7, 3], LATEST = [9, 5], LIFTS = 2, TOLD = 4;
+const FIRST = 0.7, WAIT = 11, ASK = 1.8, GRIP = 0.15, LOOK = 1.1; // Seconds.
+const ROUND = 1.25, TURNED = 3.4; // How far the view goes round to show you a lift, and for how long.
 
 export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left = 1 }, toField) {
   const learner = known ?? newLearner(Math.random, learned), again = known !== undefined;
   globalThis.march = { learner }; // To watch it think, from the console.
-  const seats = keys.map(() => ({ script: [], since: 0, ball: newBall(), last: undefined }));
-  let mode = "coming", study, since = 0, asked = 0, only, waited = 0, clock = 0, grip = 0, gripping = false, owed = 0, lifted = false, field;
+  const seats = keys.map(() => ({ script: [], since: 0, last: undefined }));
+  let mode = "coming", study, since = 0, asked = 0, only, waited = 0, grip = 0, gripping = false, lifter, field;
   keys.forEach((key, i) => { key.wants = 1; key.button.ariaLabel = ["The first hand", "The second hand"][i]; });
-  if (!again) { say("2017", taps < 2 ? "Tap the better one." : ""); setDate(left); }
+  if (!again) { say("2017", taps < TOLD ? "Tap the better one." : ""); setDate(left); }
 
   const then = (seat, ...steps) => { if (seat.script.length === 0) seat.since = 0; seat.script.push(...steps); };
-  function showPair(first) {
+  function showPair() {
     learner.pair().forEach(({ move }, i) => {
       const { last } = seats[i];
-      then(seats[i], ...(last === undefined ? [comeDown(move, first, 0)] : [goOver(last, move, 0.12), comeDown(move, 0.34)]), close(move, 0.26));
+      then(seats[i], ...(last === undefined ? [comeDown(move, FIRST, 0)] : [goOver(last, move, 0.12), comeDown(move, 0.34)]), close(move, 0.26));
       seats[i].last = move;
     });
     mode = "coming";
   }
-  showPair(0.7);
+  showPair(); hush(FIRST + LOOK);
 
   function choose(side) {
     taps++; since++;
-    if (taps === 2 && !again) say("2017", "");
+    if (taps === TOLD && !again) say("2017", "");
     setDate(whatIsLeft() * SLOWS);
     settle();
     const which = lifts === 0 ? 0 : 1, alone = since >= LATEST[which] || (since >= SOONEST[which] && learner.doubt() < SURE);
@@ -82,82 +81,70 @@ export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left 
     const seat = seats[only], { move } = learner.pair()[only];
     then(seat, goOver(seat.last, move, 0.16), comeDown(move, 0.6));
     seat.last = move; seats[1 - only].script = [];
-    mode = "alone"; since = 0; waited = 0; asked = 0; grip = 0; gripping = false; lifted = false;
-    field = newField(learner, move, Math.random);
+    mode = "alone"; since = 0; waited = 0; asked = 0; grip = 0; gripping = false;
+    lifter = newLifter(move);
+    field = newField(learner, lifter, Math.random);
+    hush(LOOK);
   }
   function company() {
-    const { move } = learner.pair()[1 - only], other = seats[1 - only];
+    const other = seats[1 - only];
     keys[1 - only].wants = 1;
     then(seats[only], close(seats[only].last, 0.26));
-    other.since = 0; then(other, comeDown(move, 0.9, 0), close(move, 0.26)); other.last = move;
-    mode = "coming";
+    other.last = undefined; other.script = [];
+    const { move } = learner.pair()[1 - only];
+    then(other, comeDown(move, 0.9, 0), close(move, 0.26)); other.last = move;
+    mode = "coming"; hush(0.9 + LOOK);
   }
   function after() {
-    lifts++;
-    if (lifted || lifts >= LIFTS) { toField(keys[only], learner, field); return; }
+    if (lifter.path.up || ++lifts >= LIFTS) { toField(keys[only], learner, field); return; }
     learner.again();
-    keys[1 - only].wants = 1;
-    for (const seat of seats) { seat.script = []; seat.last = undefined; }
-    showPair(0.7);
+    keys[1 - only].wants = 1; seats[1 - only].last = undefined;
+    showPair(); hush(FIRST + LOOK);
   }
 
-  // The hand and the ball together, a beat at a time, however long the frames are.
-  function hold(seat, dt) {
-    const { move } = learner.pair()[only], tight = squeeze(move);
-    const gripped = (g) => ({ ...tight, curls: closing(move, ease(g), tight) });
-    const beats = Math.floor((owed + dt) / BEAT);
-    owed += dt - beats * BEAT;
+  // Alone: up, while the view goes round to see what it has; back down as the view comes back; and open.
+  function hold(dt) {
     if (mode === "alone") {
-      const thumb = Math.min(1, Math.max(0, keys[only].press.x / 0.75)), from = grip, to = Math.min(1, Math.max(0, grip + Math.sign((clock > 0 ? 1 : thumb) - grip) * Math.min(Math.abs((clock > 0 ? 1 : thumb) - grip), beats * BEAT / GRIP)));
-      carry(seat.ball, (t) => solid(gripped(lerp(from, to, beats === 0 ? 0 : t / (beats * BEAT)))), 0, beats);
-      grip = to;
-      if (grip === 1 && clock > 0) { mode = "lift"; clock = 0; }
-      return gripped(grip);
-    }
-    const pose = (t) => (t < LIFT_LONG ? lifting(move, t) : leaving(move, t - LIFT_LONG)), hard = carry(seat.ball, (t) => solid(pose(t)), clock, beats);
-    if (hard > 4) play("bounce", Math.min(1, hard / 40), 1);
-    clock += beats * BEAT;
-    if (clock > SHOWN && clock < LIFT_LONG - 0.5) lifted ||= seat.ball.at[1] > 3;
-    if (clock > LIFT_LONG + LEAVE && isHome(seat.ball)) { seat.ball = newBall(); after(); }
-    return pose(clock);
+      const thumb = Math.min(1, Math.max(0, keys[only].press.x) / 0.75);
+      grip = Math.max(0, grip + Math.sign(thumb - grip) * Math.min(Math.abs(thumb - grip), dt / GRIP));
+    } else if (mode === "closing") {
+      if ((grip = Math.min(1, grip + dt / GRIP)) === 1) { field.know(lifter); mode = "up"; swing(ROUND, TURNED); }
+    } else if (mode === "up") {
+      raise(lifter, dt);
+      if (lifter.t >= RAISE_LONG && !looking()) mode = "down";
+    } else if (lifter.t > 0) lower(lifter, dt);
+    else if ((grip = Math.max(0, grip - dt / 0.3)) === 0) after();
+    return poseOf(lifter, grip);
   }
 
   return {
     save: () => (whatIsLeft() === 0 ? undefined : { taught: { learned: learner.save(), taps, lifts, left: whatIsLeft() } }),
-    down(key) {
-      const i = keys.indexOf(key);
-      if (mode === "alone" && i === only && seats[i].script.length === 1) { gripping = true; clock = 0; }
-      if (mode === "lift" && clock > LIFT_LONG - 0.6) {
-        const { ball } = seats[i], cam = camera(turn.x, tip.x), at = project(cam, ball.at), [wide, high] = span(key.canvas.width, key.canvas.height);
-        knock(ball, [at.x - key.lean[0] * 2 * wide, at.y + key.lean[1] * 2 * high], cam);
-      }
-    },
+    down(key) { if (mode === "alone" && key === keys[only] && seats[only].script.length === 1) gripping = true; },
     slip() { gripping = false; },
     up(key) {
-      const i = keys.indexOf(key);
-      if (mode === "ready" || (mode === "coming" && seats.every((s) => s.script.length === 1))) choose(i);
-      else if (gripping) { gripping = false; clock = 1e-9; settle(); }
+      if (mode === "ready" || (mode === "coming" && seats.every((s) => s.script.length === 1))) choose(keys.indexOf(key));
+      else if (gripping) { gripping = false; mode = "closing"; settle(); }
     },
     frame(dt) {
-      if (study !== undefined && mode === "study") learn();
-      let moving = mode !== "ready";
+      if (mode === "study") learn();
       seats.forEach((seat, i) => {
         const { script } = seat;
         seat.since += dt;
         while (script.length > 1 && seat.since >= script[0].long) { seat.since -= script[0].long; script.shift(); }
-        const there = script.length === 1 && seat.since >= script[0].long;
-        let hand = script[0]?.pose(Math.min(1, seat.since / script[0].long));
-        if (i === only && (mode === "lift" || (mode === "alone" && there))) hand = hold(seat, dt);
-        seat.there = there;
-        if (keys[i].room.x > 0.01) draw(keys[i], picture(hand, seat.ball.at));
+        seat.there = script.length === 1 && seat.since >= script[0].long;
+        const alone = i === only && ((mode === "alone" && seat.there) || mode === "closing" || mode === "up" || mode === "down");
+        const hand = alone ? hold(dt) : script[0]?.pose(Math.min(1, seat.since / script[0].long));
+        if (keys[i].room.x > 0.01) draw(keys[i], picture(hand, alone ? ballOf(lifter) : BALL));
       });
       if (mode === "coming" && seats.every((s) => s.there)) mode = "ready";
-      if (mode === "alone" && !gripping && clock === 0 && !looking() && seats[only].script.length === 1) {
-        if ((asked += dt) > ASK) { asked = 0; nudge(keys[only]); }
-        if (lifts > 0 && (waited += dt) > WAIT) company();
+      if (mode === "alone" && seats[only].there) {
+        if (!gripping && !looking()) {
+          if ((asked += dt) > ASK) { asked = 0; nudge(keys[only]); }
+          if (lifts > 0 && (waited += dt) > WAIT) company();
+        }
       }
-      if (mode === "alone" || mode === "lift") field.think(4);
-      return moving;
+      if (field !== undefined) field.think(4);
+      return mode !== "ready";
     },
   };
 }

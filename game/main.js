@@ -14,7 +14,7 @@ let act;
 const play = (next) => give(act = next);
 const teach = (from) => play(hands(say, from, (key, learner, field) => {
   const left = whatIsLeft();
-  play(field.act(key, (t) => setDate(left * (1 - t) ** 3), () => teach({ learner })));
+  play(field.act(key, (t) => setDate(left * (1 - t) ** 3), () => teach({ learner, lifts: 1 })));
 }));
 
 // ---- Leave, and you come back to where you were. Once you've seen the end, it starts again.
