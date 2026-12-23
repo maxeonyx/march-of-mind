@@ -21,7 +21,7 @@ export const keys = [...document.querySelectorAll(".key")].map((button, i) => ({
 }));
 export const turn = { x: 0, speed: 0 }, tip = { x: 0, speed: 0 };
 
-// Who has the stage: { down(key), up(key), slip(key), poke(key, x, y), frame(dt) }, where frame says whether anything still moves.
+// Who has the stage: { down(key, lean), up(key), slip(key), frame(dt), and perhaps arrow([x, y]) }, where frame says whether anything still moves.
 let act;
 export function give(next) { act = next; wake(); }
 
@@ -29,10 +29,10 @@ export function give(next) { act = next; wake(); }
 
 const PER_PIXEL = 0.0075, SLIP = 8, TIP = [-0.2, 1.15];
 let finger, seen = 0;
-function press(key, lean) {
-  wakeSound(); play("down"); wake();
-  key.held = true; key.lean = lean;
-  act.down(key);
+function press(key, lean, byKey = false) {
+  play("down"); wake();
+  key.held = true; key.lean = lean; key.byKey = byKey;
+  act.down(key, lean);
 }
 function release(key) {
   key.held = false;
@@ -41,6 +41,9 @@ function release(key) {
   act.up(key);
 }
 function slip(key) { key.held = false; act.slip(key); }
+// A press that nobody makes: the key goes down on its own, and comes up so many seconds later.
+export function tap(key, long) { press(key, [0, 0]); key.left = long; }
+export function nudge(key) { key.press.speed = 11; key.lean = [0, 0]; }
 
 addEventListener("pointerdown", (e) => {
   if (finger !== undefined || e.button !== 0) return;
@@ -50,6 +53,7 @@ addEventListener("pointerdown", (e) => {
   document.body.setPointerCapture(e.pointerId);
   if (key === undefined) return;
   const box = key.button.getBoundingClientRect();
+  wakeSound();
   press(key, [(e.clientX - box.left) / box.width - 0.5, (e.clientY - box.top) / box.height - 0.5]);
 });
 addEventListener("pointermove", (e) => {
@@ -77,11 +81,11 @@ addEventListener("contextmenu", (e) => e.preventDefault());
 
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }, arrows = new Set();
 addEventListener("keydown", (e) => {
-  if (e.key in ARROWS) { e.preventDefault(); arrows.add(e.key); wake(); return; }
+  if (e.key in ARROWS) { e.preventDefault(); if (!act.arrow?.(ARROWS[e.key])) arrows.add(e.key); wake(); return; }
   const key = keys.find((k) => k.button === document.activeElement);
   if (key === undefined || (e.key !== "Enter" && e.key !== " ")) return;
   e.preventDefault();
-  if (!e.repeat && !key.held) press(key, [0, 0]);
+  if (!e.repeat && !key.held) { wakeSound(); press(key, [0, 0], true); }
 });
 addEventListener("keyup", (e) => {
   arrows.delete(e.key);
@@ -93,15 +97,24 @@ addEventListener("blur", () => { arrows.clear(); for (const key of keys) if (key
 // ---- The view stays a moment where you left it, so you can press what you saw, then settles back into your seat.
 
 const LINGER = 1.6;
+let swung;
+// Turns the view once on its own, slowly, and back. A finger can catch it on the way.
+export function swing(to) { if (!still.matches) { swung = { to, left: 2.6 }; wake(); } }
 export const settle = () => { seen = 0; };
-export const looking = () => finger !== undefined || arrows.size > 0 || seen > 0;
+export const looking = () => finger !== undefined || arrows.size > 0 || seen > 0 || swung !== undefined;
 function look(dt) {
   if (finger !== undefined || arrows.size > 0) {
+    swung = undefined;
     let to = [turn.x, tip.x], follow = 1 - Math.exp(-dt * 28);
     if (finger !== undefined) to = [finger.turn, finger.tip];
     if (arrows.size > 0) { follow = 1; seen = LINGER; for (const a of arrows) { to[0] += ARROWS[a][0] * 1.8 * dt; to[1] = Math.min(TIP[1], Math.max(TIP[0], to[1] + ARROWS[a][1] * 1.2 * dt)); } }
     turn.speed = tip.speed = 0; turn.x += (to[0] - turn.x) * follow; tip.x += (to[1] - tip.x) * follow;
     return arrows.size > 0 || Math.abs(to[0] - turn.x) + Math.abs(to[1] - tip.x) > 1e-3;
+  }
+  if (swung !== undefined) {
+    spring(turn, swung.to, 5, 4.2, dt); swung.left -= dt;
+    if (swung.left < 0) swung = undefined;
+    return true;
   }
   if (seen > 0) { seen -= dt; return true; }
   const a = spring(turn, 0, 16, 7.6, dt), b = spring(tip, 0, 16, 7.6, dt);
@@ -121,6 +134,7 @@ function frame(now) {
   before = now;
   let moving = look(dt);
   for (const key of keys) {
+    if (key.left > 0 && (key.left -= dt) <= 0 && key.held && finger?.key !== key) release(key);
     const { press, room, cap, canvas, button, lean: [lx, ly] } = key;
     moving = spring(press, key.held ? 0.85 : 0, key.held ? 1500 : 520, key.held ? 60 : still.matches ? 46 : 13, dt) || moving;
     moving = spring(room, key.wants, 90, 19, dt) || moving;

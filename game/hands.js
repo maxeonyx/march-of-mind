@@ -1,11 +1,25 @@
 // Teaching: two hands reach for a ball, you press the better one, and the hand practises on what you've said. Now and then one comes alone, and lifts when you let go.
-import { lerp } from "./hand.js";
+import { handParts, lerp } from "./hand.js";
 import { BEAT, LEAVE, LIFT_LONG, carry, ease, leaving, lifting, squeeze } from "./lift.js";
 import { knock, newBall, isHome } from "./ball.js";
 import { newLearner } from "./learn.js";
 import { keys, looking, settle, still, tip, turn } from "./stage.js";
-import { camera, project } from "./camera.js";
+import { camera, project, span } from "./camera.js";
+import { add, dot } from "./view.js";
 import { play } from "./sound.js";
+
+// ---- What a hand and its ball look like.
+
+const SHELL = [0.74, 0.76, 0.78, 1], JOINT = [0.12, 0.125, 0.14, 0.6], SLEEVE = [0.12, 0.125, 0.14, 0.5];
+export const ORANGE = [0.86, 0.23, 0.1, 0.8];
+function picture(hand, ball) {
+  const { digits, palm, arm } = handParts(hand), solids = [], part = (p, ink) => add(solids, p.a, p.ra, p.b, p.rb, ink);
+  dot(solids, ball, 1, ORANGE);
+  for (const digit of digits) for (const p of digit) { part(p, SHELL); dot(solids, p.a, p.ra * 1.045, JOINT); }
+  for (const p of palm) part(p, SHELL);
+  part(arm[0], JOINT); part(arm[1], SLEEVE);
+  return { solids, ball };
+}
 
 // ---- A hand's ways of moving. Each script is a list of { long, pose }, played one after another.
 
@@ -33,7 +47,7 @@ export function hands(say) {
   const seats = keys.map(() => ({ script: [], since: 0, ball: newBall(), last: undefined }));
   let mode = "coming", study, taps = 0, aloneAt = FIRST_ALONE, only, waited = 0, clock = 0, grip = 0, gripping = false, owed = 0;
   for (const key of keys) key.wants = 1;
-  say("Tap the better one.");
+  say(2017, "Tap the better one.");
 
   const then = (seat, ...steps) => { if (seat.script.length === 0) seat.since = 0; seat.script.push(...steps); };
   function showPair(first) {
@@ -48,7 +62,7 @@ export function hands(say) {
 
   function choose(side) {
     taps++;
-    if (taps === 2) say("");
+    if (taps === 2) say(2017, "");
     settle();
     const alone = taps === aloneAt;
     if (alone) { only = side; keys[1 - side].wants = 0; }
@@ -115,7 +129,7 @@ export function hands(say) {
       const i = keys.indexOf(key);
       if (mode === "alone" && i === only && seats[i].script.length === 1) { gripping = true; clock = 0; }
       if (mode === "lift" && clock > LIFT_LONG - 0.6) {
-        const { ball } = seats[i], cam = camera(turn.x, tip.x), at = project(cam, ball.at), high = 3.75 * Math.max(1, key.canvas.height / key.canvas.width), wide = high * key.canvas.width / key.canvas.height;
+        const { ball } = seats[i], cam = camera(turn.x, tip.x), at = project(cam, ball.at), [wide, high] = span(key.canvas.width, key.canvas.height);
         knock(ball, [at.x - key.lean[0] * 2 * wide, at.y + key.lean[1] * 2 * high], cam);
       }
     },
@@ -136,7 +150,7 @@ export function hands(say) {
         let hand = script[0]?.pose(Math.min(1, seat.since / script[0].long));
         if (i === only && (mode === "lift" || (mode === "alone" && there))) hand = hold(seat, dt);
         seat.there = there;
-        if (keys[i].room.x > 0.01 && hand !== undefined) keys[i].draw({ hand, ball: seat.ball.at }, turn.x, tip.x);
+        if (keys[i].room.x > 0.01 && hand !== undefined) keys[i].draw(picture(hand, seat.ball.at), turn.x, tip.x);
       });
       if (mode === "coming" && seats.every((s) => s.there)) mode = "ready";
       if (mode === "alone" && !gripping && clock === 0 && !looking() && (waited += dt) > WAIT) company();
