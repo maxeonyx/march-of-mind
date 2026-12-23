@@ -8,14 +8,15 @@ import { draw, hush, keys, looking, nudge, settle, still, swing } from "./stage.
 import { dot } from "./view.js";
 import { setDate, whatIsLeft } from "./calendar.js";
 
-function picture(hand, ball) {
+function picture(hand, ball, up = 0) {
   const solids = [];
   dot(solids, ball, 1, ORANGE); if (hand !== undefined) addHand(solids, hand);
-  return { solids, ball: solids.slice(0, 4) };
+  return { solids, ball: solids.slice(0, 4), seat: 1 + DRAW_BACK * up };
 }
 
 // ---- A hand's ways of moving. Each script is a list of { long, pose }, played one after another.
 
+const DRAW_BACK = 0.3; // How far you move away to see a hand go up, on the way to where you see them all from.
 const HIGH = 0.5; // High enough to clear the ball between two reaches.
 const across = (last, move, t) => { const a = along(last, HIGH), b = along(move, HIGH); return { ...a, at: a.at.map((v, i) => lerp(v, b.at[i], t)), lean: lerp(a.lean, b.lean, t) }; };
 const comeDown = (move, long, start = HIGH) => ({ long, pose: (t) => along(move, lerp(start, 1, ease(t))) });
@@ -28,7 +29,7 @@ const PRACTICE = [0.2, 0.17, 0.15, 0.13, 0.12];
 
 // ---- What happens when.
 
-// It comes alone once the jury has little left to ask you, or you've been asked enough. After so many lifts there is nothing left to wait for.
+// It comes alone once the jury has little left to ask you, or you've been asked enough. All of them come after its second lift at the latest; once you've seen them, not until it has the ball.
 const SURE = 0.1, SOONEST = [7, 3], LATEST = [9, 5], LIFTS = 2, TOLD = 4;
 const FIRST = 0.7, WAIT = 11, ASK = 1.8, GRIP = 0.15, LOOK = 1.1; // Seconds.
 const ROUND = 1.25, TURNED = 3.4; // How far the view goes round to show you a lift, and for how long.
@@ -96,7 +97,7 @@ export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left 
     mode = "coming"; hush(0.9 + LOOK);
   }
   function after() {
-    if (lifter.path.up || ++lifts >= LIFTS) { toField(keys[only], learner, field); return; }
+    if (lifter.path.up || (++lifts >= LIFTS && !again)) { toField(keys[only], learner, field); return; }
     learner.again();
     keys[1 - only].wants = 1; seats[1 - only].last = undefined;
     showPair(); hush(FIRST + LOOK);
@@ -134,7 +135,7 @@ export function hands(say, { learner: known, learned, taps = 0, lifts = 0, left 
         seat.there = script.length === 1 && seat.since >= script[0].long;
         const alone = i === only && ((mode === "alone" && seat.there) || mode === "closing" || mode === "up" || mode === "down");
         const hand = alone ? hold(dt) : script[0]?.pose(Math.min(1, seat.since / script[0].long));
-        if (keys[i].room.x > 0.01) draw(keys[i], picture(hand, alone ? ballOf(lifter) : BALL));
+        if (keys[i].room.x > 0.01) draw(keys[i], picture(hand, ...(alone ? [ballOf(lifter), ease(Math.min(1, lifter.t / RAISE_LONG))] : [BALL])));
       });
       if (mode === "coming" && seats.every((s) => s.there)) mode = "ready";
       if (mode === "alone" && seats[only].there) {

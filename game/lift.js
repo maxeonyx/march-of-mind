@@ -13,7 +13,7 @@ export function along(move, s) {
 const closing = ({ open, curl }, t, shut) => open.curls.map((digit, d) => digit.map((c, j) => Math.min(shut.curls[d][j], lerp(c, curl, t))));
 
 // Told to close further than it could, a digit leans on what stopped it.
-const LEAN_ON = 0.03, SQUEEZE = 0.16, HIGH = 5;
+const LEAN_ON = 0.03, SQUEEZE = 0.16, HIGH = 4;
 export const RAISE_LONG = SQUEEZE + 1.3;
 function raising({ hand, curl }, t) {
   const tight = LEAN_ON * Math.min(1, t / 0.1), up = HIGH * ease(Math.min(1, Math.max(0, (t - SQUEEZE) / (RAISE_LONG - SQUEEZE))));

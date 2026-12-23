@@ -153,7 +153,7 @@ const ground = (y) => new Float32Array([[-1, -1], [-1, 1], [1, -1], [1, 1]].flat
 const THICK = 0.035, LAST = FINE - 1, TOP = FINE * FINE;
 const RIM = [[(t) => [t, 0], [0, 0, -1]], [(t) => [t, LAST], [0, 0, 1]], [(t) => [0, t], [-1, 0, 0]], [(t) => [LAST, t], [1, 0, 0]]];
 const sheet = { points: new Float32Array(6 * (2 * TOP + 8 * FINE)), index: [] };
-for (const from of [0, TOP]) for (let j = 0; j < LAST; j++) for (let i = 0; i < LAST; i++) { const k = from + j * FINE + i; sheet.index.push(k, k + 1, k + FINE, k + FINE, k + 1, k + FINE + 1); }
+const folds = new Uint16Array(12 * LAST * LAST); sheet.index.push(...folds);
 for (let side = 0; side < 4; side++) for (let i = 0; i < LAST; i++) quad(sheet.index, 2 * TOP + 2 * (side * FINE + i));
 function lay({ at, half, heights, rise }) {
   const { points } = sheet, step = 2 * half / LAST, high = (i, j) => heights[Math.min(LAST, Math.max(0, j)) * FINE + Math.min(LAST, Math.max(0, i))] * rise;
@@ -166,6 +166,13 @@ function lay({ at, half, heights, rise }) {
   }
   for (const side of [1, -1]) for (let j = 0; j < FINE; j++) for (let i = 0; i < FINE; i++) point(i, j, side);
   for (const [where, faces] of RIM) for (let i = 0; i < FINE; i++) for (const side of [1, -1]) point(...where(i), side, faces);
+  // Each square folds along whichever diagonal is nearer to level, so a ridge stays a ridge whichever way it runs.
+  let cell = 0;
+  for (const from of [0, TOP]) for (let j = 0; j < LAST; j++) for (let i = 0; i < LAST; i++) {
+    const h = j * FINE + i, k = from + h, [a, b, c, d] = [k, k + 1, k + FINE, k + FINE + 1];
+    folds.set(Math.abs(heights[h] - heights[h + FINE + 1]) < Math.abs(heights[h + 1] - heights[h + FINE]) ? [a, b, d, d, c, a] : [a, b, c, c, b, d], cell);
+    cell += 6;
+  }
   return points;
 }
 
@@ -257,7 +264,7 @@ function ready(gl) {
     const refill = (b, data) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); };
     const crowds = [[solid, scene.solids], [coarse, scene.coarse ?? []]].filter(([, list]) => list.length > 0);
     for (const [kind, list] of crowds) refill(kind.parts, new Float32Array(list));
-    if (scene.board !== undefined) refill(board.buffer, lay(scene.board));
+    if (scene.board !== undefined) { refill(board.buffer, lay(scene.board)); gl.bindVertexArray(board.array); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, folds); }
     refill(floor.buffer, ground(floorAt));
     function putAll(way) {
       way.solid(values); for (const [kind, list] of crowds) put(kind, list.length / FLOATS);
